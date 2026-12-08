@@ -37,7 +37,7 @@ The plugin's SessionStart hook loads the always-on rules into every session.
 3. Turn off the built-in "learn" skill so the two don't compete.
 
 ## Get the most out of it
-1. **Create a private learning-log repo** (any name containing `learning-log`). All your items, answer keys and session results live there. Attach it to your Claude Code sessions, or set `LEARNING_LOG=/path/to/checkout`. Claude sets up the layout the first time.
+1. **Create a private learning-log repo** (any name containing `learning-log`). All your items, answer keys and session results live there. In cloud environments, set the environment variable `LEARNING_LOG_REPO=owner/learning-log`. Any session then attaches the log by itself the first time it needs it, so you don't have to select it when you start a session. Locally, set `LEARNING_LOG=/path/to/checkout`. Claude sets up the layout the first time.
 2. **Turn on the daily reminder.** After your first review, accept Claude's offer. Claude creates a dedicated "Daily learning review" session with your log attached, plus a morning task that prepares and commits that day's questions there and notifies you. Then, whenever it suits you, open that session and say "quiz me".
 3. **Cloud sessions:** add the two `claude plugin` install commands above to your environment's setup script, so every session has the plugin.
 4. **Answer by typing.** Grading against a pre-committed key only works if you commit to an answer.

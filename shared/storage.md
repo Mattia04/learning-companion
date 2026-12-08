@@ -7,8 +7,17 @@ Look for the log in this order:
 1. The `$LEARNING_LOG` env var.
 2. A checkout named `learning-log` in the working directory, its parent, or `~`.
 3. A repo attached to the session whose name contains `learning-log`.
+4. **Self-attach.** Do this only if `$LEARNING_LOG_REPO` (`owner/name`) is set and steps 1–3 found nothing, and only when something actually needs the log (a save, a review, `topics`). Do it at most once per session:
+   1. Try `git clone https://github.com/$LEARNING_LOG_REPO ~/learning-log`.
+   2. If that's refused and an `add_repo` tool is available (it may be deferred: load it with ToolSearch `select:mcp__claude-code-remote__add_repo`), call it with the owner, the repo and `access: "push"`. Then clone it exactly as its result instructs, and use that checkout.
+   
+   For a hidden save, do this in the background subagent (or at the end of the reply), never in the middle of the user's work.
 
-If there's none, tell the user once: "The review features need a private git repo for your learning log. Create an empty private repo and attach it (or clone it locally), and I'll set it up." Until then, work mode and study mode run without capture.
+If there's still no log:
+- **An approved save:** don't lose it. Print it as `⚠️ Not saved (no log access): "<idea>"`, with a one-line reason, so the user can save it later from a session that has the log.
+- **Otherwise:** tell the user once: "The review features need a private git repo for your learning log. Create an empty private repo, and either attach it or set `LEARNING_LOG_REPO=owner/name` in your environment, and I'll set it up."
+
+Until then, work mode and study mode run without capture.
 
 **First-time setup** in an empty log: create the layout below, run `schedule.py --log <log> plan`, commit "Initialise learning log", then push.
 

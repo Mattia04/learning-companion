@@ -28,7 +28,7 @@ The goal is not to answer the question but to make the learner able to answer it
    - Ask 2–3 recall questions from different blocks in `shared/question-types.md`, at the band the session reached, *without* the explanation visible. Write each key in your reasoning before asking, and grade against it.
    - Say plainly what they've mastered and what's shaky.
    - Record the result: `SCHED --log <log> observe <topic> <grade>`.
-5. **Save for review.** Propose the 1–3 most transferable ideas as one line each, e.g. `💾 Save these for review? 1) … 2) … (e.g. "1,2" / "none")`. Save the approved ones as in **learning-work** → "Saving an approved item".
+5. **Save for review.** Propose the 1–3 most transferable ideas as one line each, e.g. `💾 Save these for review? 1) … 2) … (e.g. "1,2" / "none")`. Save the approved ones as in **learning-work** → "Saving an approved item". If there's no log, self-attach it per `shared/storage.md` → "Finding the log" first.
 
 ## Exam preparation
 If they name an exam date:
