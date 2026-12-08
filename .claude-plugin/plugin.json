@@ -1,0 +1,10 @@
+{
+  "name": "learning-companion",
+  "version": "0.1.0",
+  "description": "Evidence-based learning while you work with Claude: fast guidance with a short why and tips, one-line saves of key ideas, study mode, and a 5-minute daily review driven by an automatic spaced-repetition scheduler.",
+  "author": { "name": "Mattia04" },
+  "homepage": "https://github.com/Mattia04/learning-companion",
+  "repository": "https://github.com/Mattia04/learning-companion",
+  "license": "MIT",
+  "keywords": ["learning", "spaced-repetition", "tutoring", "study"]
+}

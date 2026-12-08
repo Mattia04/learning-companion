@@ -14,6 +14,10 @@ Usage (all commands accept --log DIR and --today YYYY-MM-DD):
   schedule.py ingest SESSION.json           apply graded results, then replan
   schedule.py plan [--days 90]              rebuild schedule.json
   schedule.py today                         JSON {core, bonus}: today's items, in order
+  schedule.py observe TOPIC GRADE [--band N]  work-time evidence about a topic level
+  schedule.py topics                        JSON: topic -> score, stage
+  schedule.py queue                         JSON: queued items with waiting days
+  schedule.py drop ITEM_ID                  remove an item (pruning)
   schedule.py bonus accept|decline          record the answer to today's bonus offer
   schedule.py forecast [--days 30]          daily load and next review per topic
 """
@@ -283,6 +287,18 @@ class Store:
         self.state["items"][iid] = new_item_state(iid, topic, today)
         self.state["queue"].append(iid)
 
+    def drop(self, iid):
+        """Remove an item entirely (pruning). Its Markdown file is the caller's job."""
+        del self.state["items"][iid]
+        if iid in self.state["queue"]:
+            self.state["queue"].remove(iid)
+        self.schedule = {d: [i for i in ids if i != iid] for d, ids in self.schedule.items()}
+
+    def queue_ages(self, today):
+        return [{"item": q, "topic": self.state["items"][q]["topic"],
+                 "waiting_days": (today - _d(self.state["items"][q]["added"])).days}
+                for q in self.state["queue"]]
+
     def promote(self, iid):
         self.state["queue"].remove(iid)
         self.state["queue"].insert(0, iid)
@@ -383,6 +399,12 @@ def main(argv=None):
     pl.add_argument("--budget", type=float, default=None)
     pl.add_argument("--new-cap", type=int, default=None)
     sub.add_parser("today")
+    o = sub.add_parser("observe", help="record work-time evidence about a topic")
+    o.add_argument("topic"); o.add_argument("grade", choices=GRADES)
+    o.add_argument("--band", type=int, default=1)
+    sub.add_parser("topics", help="JSON of topic scores and stages")
+    dr = sub.add_parser("drop", help="remove an item (pruning)"); dr.add_argument("item")
+    sub.add_parser("queue", help="JSON of queued items with waiting days")
     b = sub.add_parser("bonus"); b.add_argument("answer", choices=["accept", "decline"])
     f = sub.add_parser("forecast"); f.add_argument("--days", type=int, default=30)
     args = ap.parse_args(argv)
@@ -400,6 +422,16 @@ def main(argv=None):
         store.replan(today)
     elif args.cmd == "plan":
         store.replan(today, args.days, args.budget, args.new_cap)
+    elif args.cmd == "observe":
+        update_topic(store.state["topics"], args.topic, args.grade, args.band)
+    elif args.cmd == "drop":
+        store.drop(args.item)
+        store.replan(today)
+    elif args.cmd == "queue":
+        print(json.dumps(store.queue_ages(today), indent=2))
+    elif args.cmd == "topics":
+        print(json.dumps({t: {"score": v["score"], "stage": v["stage"]}
+                          for t, v in sorted(store.state["topics"].items())}, indent=2))
     elif args.cmd == "bonus":
         store.record_bonus(args.answer == "accept")
         store.replan(today)

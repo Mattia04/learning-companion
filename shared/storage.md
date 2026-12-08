@@ -1,0 +1,85 @@
+# Storage: the learning log
+
+All learner data lives in a **private git repo** (the "learning log"), never in the plugin repo. The scheduler (`scheduler/schedule.py`) owns the `*.json` files; skills edit only the Markdown files and `sessions/`.
+
+## Finding the log
+Look for the log in this order:
+1. The `$LEARNING_LOG` env var.
+2. A checkout named `learning-log` in the working directory, its parent, or `~`.
+3. A repo attached to the session whose name contains `learning-log`.
+
+If there's none, tell the user once: "The review features need a private git repo for your learning log. Create an empty private repo and attach it (or clone it locally), and I'll set it up." Until then, work mode and study mode run without capture.
+
+**First-time setup** in an empty log: create the layout below, run `schedule.py --log <log> plan`, commit "Initialise learning log", then push.
+
+## Layout
+```
+items/<topic>/<id>.md        one idea per file (human-readable)
+keys/<date>/<id>.md          answer keys, committed BEFORE the question is shown
+sessions/<date>.json         graded results → `schedule.py ingest`
+sessions/<date>.md           readable transcript: questions, answers, deep-dive notes
+state.json  topics.json  queue.json  costs.json  config.json  schedule.json   (scheduler-owned)
+```
+
+**Naming.** `topic` is a short kebab-case slug for a durable subject: `ode-integrators`, `monte-carlo`, `git-history`, `cpp-memory`, `quantum-spin`. Reuse an existing topic if possible (`schedule.py topics` lists them). An `id` is `<topic>-<short-slug>`, e.g. `ode-integrators-verlet-symplectic`.
+
+## Item file `items/<topic>/<id>.md`
+```markdown
+---
+id: ode-integrators-verlet-symplectic
+topic: ode-integrators
+created: 2026-12-08
+source: "work: pendulum simulation energy drift"   # or "study: ..." 
+---
+**Idea:** Velocity Verlet is symplectic, so energy error stays bounded instead of drifting.
+**Why it matters:** long simulations of conservative systems (pendulums, orbits).
+**Example:** the double-pendulum energy plot drifted with RK4 over 1e5 steps but stayed bounded with Verlet.
+**Variants to ask:** compare with RK4; what-breaks-if dt grows; transfer to molecular dynamics.
+```
+An item is ONE transferable idea, written so a question can be built from it months later without the original conversation.
+
+To add one:
+1. Write the file.
+2. Run `schedule.py --log <log> add <id> --topic <topic>` (this queues it and replans).
+3. Commit "Add item <id>".
+
+## Answer key `keys/<date>/<id>.md`, written and committed BEFORE asking
+```markdown
+---
+item: <id>
+band: 1
+block: what-breaks-if
+---
+**Question:** <exact text shown to the learner>
+**Key:** <reference answer>
+**Rubric:** easy: … / good: … / hard: … / miss: …
+```
+Commit all of today's keys in ONE commit ("Keys for <date>") before showing the first question. Push it if a remote exists. Grade only against the committed key. If the key turns out to be wrong, say so, keep the commit, and add a correction note in the session file. Never silently re-grade.
+
+## Session results `sessions/<date>.json`
+```json
+{"date": "2026-12-08", "results": [
+  {"item": "<id>", "band": 1, "qtype": "what-breaks-if", "grade": "good", "minutes": 1.5}
+]}
+```
+Then:
+1. Run `schedule.py --log <log> ingest sessions/<date>.json`. This updates items, topics and costs, and rebuilds the schedule.
+2. Run `bonus accept|decline` if a bonus was offered.
+3. Commit "Review <date>" and push.
+
+## Scheduler rules (for reference; the code is authoritative)
+- **Windows after success, by step:** 1, 2–4, 5–9, 15–27, 40–70, 90–150 days. Any day inside a window is fine.
+- **Grades:**
+  - good → next step;
+  - easy → next step, later dates preferred;
+  - hard → same step, earlier dates preferred;
+  - miss → a 3–10 day window, one step down the ladder, and the question band steps down one level.
+- **Bands:** two successes (easy counts double) raise the item's band, capped at 2. The topic stage also clamps it: novice topics max band 1, expert topics min band 1.
+- **Topic score 0–100:** each graded answer adds (miss −8, hard +2, good +5, easy +8) × the band weight (0.6 / 1.0 / 1.4), with gains shrinking near 100. Stages: novice <25, developing <50, proficient <75, expert ≥75. Work-time evidence: `schedule.py observe <topic> <grade>`.
+- **Budget:**
+  - The **core** always fits `base_budget` (5 min) and holds the most urgent reviews.
+  - When the queue holds ≥ `bonus_queue_threshold` items, an optional **bonus** (`bonus_budget`, 5 min) is offered.
+  - Reviews are planned against the base budget. New-item intake is planned against base + learned acceptance rate × bonus.
+  - At most `new_cap` (2) new items a day (4 on a bonus day).
+- **Missed days:** overdue items go first, ranked by how overdue they are relative to their interval, onto the first day with room. Nothing piles up.
+- **Capacity reality** (simulated): 5 min/day absorbs ~1 new item every 3 days, ~10 min ~1 every 1.5 days, ~15 min ~1 a day. Capture selectively. The queue is the buffer.
