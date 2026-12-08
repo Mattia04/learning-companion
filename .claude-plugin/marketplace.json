@@ -3,7 +3,7 @@
   "owner": {
     "name": "Mattia04"
   },
-  "description": "Evidence-based learning companion for Claude: work-time teaching, study mode and spaced review.",
+  "description": "Evidence-based learning companion for Claude: work-time teaching, active learning projects and spaced review.",
   "plugins": [
     {
       "name": "learning-companion",

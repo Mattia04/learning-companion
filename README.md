@@ -1,13 +1,15 @@
 # learning-companion
 
-A Claude plugin that turns everyday work with Claude into lasting learning, built on what the learning-science research supports: retrieval practice, spacing, interleaving, worked examples that fade, and level-matched explanations. See [`shared/pedagogy.md`](shared/pedagogy.md) for the evidence.
+A Claude plugin that turns everyday work with Claude into lasting learning, built on what the learning-science research supports: retrieval practice, spacing, interleaving, generation (rebuilding from memory), self-explanation, teach-back, calibration, worked examples that fade, and level-matched explanations. See [`shared/pedagogy.md`](shared/pedagogy.md) for the evidence.
 
 ## What it does
 | Mode | When | What happens |
 |---|---|---|
 | **Work** (`learning-work`) | any real task | Fast guidance (you already tried), then a short *why it works* + 1–2 tips matched to your level. Transferable ideas are offered as one line: `💾 Save "…" for review? (y/n)` |
-| **Study** (`learning-study`) | "teach me X", exam prep | Level diagnosis → worked examples that fade into your own attempts → self-explanation → closing recall questions |
+| **Study** (`learning-study`) | "I want to learn X", "teach me X", "continue my project", exam prep | **Learning projects**: your driving question → a map of 3–7 sub-questions hooked onto what you know → sessions sized to your time: input → rebuild from memory → compare (only gaps explained) → why/link → apply → predicted-vs-actual quiz → teach-back to a curious student → if-then plan for next time. Max 3 open projects. A mastery check closes a project. |
 | **Review** (`learning-review`) | "quiz me", daily | ~5 min of typed answers. Answer keys are committed *before* you answer. Misses get a short tutoring exchange and come back in 3–10 days |
+
+**Questions notebook:** "add question: …" (or say yes to `❓ Add "…" to your questions? (y/n)` during work) keeps a list of things you want to understand. New projects start from it. Due project sessions show up in the morning notification.
 
 Switch the work mode any time: "learning off" / "just do it", "learning on", "teach me this properly" (deep).
 

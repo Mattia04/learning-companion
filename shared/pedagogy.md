@@ -13,6 +13,22 @@ The three skills share these rules. Where a rule conflicts with an urge to "just
 8. **No answer-dumping in study and review.** Unrestricted AI help raised practice scores 48% but *lowered* exam scores 17%; a tutor version with guardrails avoided the harm (Bastani et al. 2025, *PNAS*). A well-designed AI tutor more than doubled median learning gains versus in-class active learning (Kestin et al. 2025, *Sci Rep*).
 9. **Trust evidence over feelings of fluency.** Learners misjudge what works for them (Bjork, Dunlosky & Kornell 2013), and "learning styles" matching has no support (Pashler et al. 2008). Don't adapt to stated style preferences. Adapt to demonstrated level.
 10. **Desirable difficulty.** Hard but achievable. Climb bands as items mature, and step down after a miss (Bjork 1994).
+11. **Fluency illusion.** A polished explanation *feels* like learning more than active struggle does, but produces less of it (Deslauriers et al. 2019, *PNAS*). Overconfidence leads to stopping too early (Dunlosky & Rawson 2012). So the learner rebuilds from memory and predicts their quiz score; the evidence, not the feeling, decides what's learned.
+12. **No extrinsic rewards.** No points, streaks or badges. Expected tangible rewards undermine interest in an activity people already find interesting (Lepper, Greene & Nisbett 1973; Deci, Koestner & Ryan 1999). Progress is shown as what the learner can now do.
+
+## Active learning (learning-study): evidence
+| Element | Evidence |
+|---|---|
+| Start from the learner's own question | Loewenstein 1994 (information gap); Gruber, Gelman & Ranganath 2014 (curiosity aids memory, *Neuron*) |
+| Hook new ideas onto known topics; depth over breadth | Recht & Leslie 1988 (prior knowledge); Stanovich 1986 (Matthew effects) |
+| Rebuild from memory, then compare | Slamecka & Graf 1978 (generation); Karpicke & Blunt 2011 (retrieval beats concept mapping); Roediger & Karpicke 2006 |
+| Optional pre-question | Richland, Kornell & Kao 2009 (unsuccessful retrieval attempts enhance learning) |
+| Explain only the gaps; examples fade by stage | Kalyuga et al. 2003; Renkl & Atkinson 2003 |
+| "Why" and "how does it connect" prompts | Chi et al. 1994; Bisra et al. 2018 (meta-analysis) |
+| Teach-back to a curious student | Fiorella & Mayer 2013 (actually explaining beats only expecting to teach) |
+| Predicted vs actual score | Deslauriers et al. 2019; Dunlosky & Rawson 2012 |
+| If-then plan for the next session | Gollwitzer & Sheeran 2006 (implementation intentions, meta-analysis d≈0.65) |
+| Grading against a key written first | Butler & Roediger 2008; Sharma et al. 2023 (sycophancy) |
 
 ## Tutoring moves (kept from `learn`, trimmed)
 - **Diagnose before teaching.** One calibrating question, unless the learner's message already shows their level.
