@@ -364,3 +364,33 @@ def test_adaptive_budget_keeps_reviews_on_time_when_bonus_sometimes_declined():
     r = simulate.run_adaptive(0.5)
     assert r["core_max"] <= 5.0 + 1e-9
     assert r["late"] / r["reviews"] < 0.10
+
+
+def test_cli_observe_updates_topic_and_topics_lists_it(tmp_path):
+    py = [sys.executable, str(Path(__file__).parent / "schedule.py"), "--log", str(tmp_path)]
+    subprocess.run(py + ["observe", "monte-carlo", "good", "--today", str(D0)], check=True)
+    out = json.loads(subprocess.run(py + ["topics"], check=True, capture_output=True,
+                                    text=True).stdout)
+    assert out["monte-carlo"]["score"] > 0
+    assert out["monte-carlo"]["stage"] == "novice"
+
+
+def test_drop_removes_item_from_state_queue_and_schedule(tmp_path):
+    store = S.Store(tmp_path)
+    store.add_item("a", "t", today=D0)
+    store.add_item("b", "t", today=D0)
+    store.replan(D0)
+    store.drop("a")
+    store.replan(D0)
+    assert "a" not in store.state["items"] and "a" not in store.state["queue"]
+    assert all("a" not in ids for ids in store.schedule.values())
+
+
+def test_queue_age_reports_waiting_days(tmp_path):
+    store = S.Store(tmp_path)
+    store.add_item("old", "t", today=D0)
+    later = D0 + timedelta(70)
+    store.add_item("new", "t", today=later)
+    ages = store.queue_ages(later)
+    assert ages == [{"item": "old", "topic": "t", "waiting_days": 70},
+                    {"item": "new", "topic": "t", "waiting_days": 0}]

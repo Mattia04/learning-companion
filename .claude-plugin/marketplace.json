@@ -1,0 +1,14 @@
+{
+  "name": "learning-companion",
+  "owner": {
+    "name": "Mattia04"
+  },
+  "description": "Evidence-based learning companion for Claude: work-time teaching, study mode and spaced review.",
+  "plugins": [
+    {
+      "name": "learning-companion",
+      "source": "./",
+      "description": "Evidence-based learning while you work with Claude, with spaced review and an automatic scheduler."
+    }
+  ]
+}
