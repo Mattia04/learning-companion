@@ -56,6 +56,8 @@ First ask **how much time they have** (unless they said so) and size the session
 4. **Why / link.** One self-explanation or connection question: "Why does this step work?", "What would change if …?", "How is this like <hooked topic>?"
 5. **Apply.** One problem from `shared/question-types.md` at the topic's band (`SCHED topics` → stage; novice→0, developing/proficient→1, expert→2). For a mini-problem, write its answer key in your reasoning before asking. Grade it as `review` does.
 
+**Never skip Apply** (step 5), even in a short session: shorten the input instead. Using the idea on a new problem is the step that shows it transfers.
+
 Repeat steps 1–5 for the next chunk if time allows.
 
 ## Close (every session)
