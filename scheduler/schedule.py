@@ -303,8 +303,14 @@ class Store:
         self.state["queue"].remove(iid)
         self.state["queue"].insert(0, iid)
 
+    def _start(self, today):
+        """Planning starts tomorrow once today's session has been ingested."""
+        done = self.config.get("last_session") == str(today)
+        return today + timedelta(1) if done else today
+
     def ingest(self, session: dict):
         day = _d(session["date"])
+        self.config["last_session"] = max(self.config.get("last_session") or "", str(day))
         for r in session["results"]:
             it = self.state["items"][r["item"]]
             band = r.get("band", item_band(self.state, it))
@@ -321,6 +327,7 @@ class Store:
                 self.state["costs"][k] = round((1 - COST_ALPHA) * c + COST_ALPHA * r["minutes"], 3)
 
     def replan(self, today, days=None, budget=None, new_cap=None):
+        today = self._start(today)
         self.schedule = plan(self.state, today, days or self.config["horizon_days"],
                              budget if budget is not None else self.config["base_budget"],
                              new_cap if new_cap is not None else self.config["new_cap"],
@@ -332,6 +339,9 @@ class Store:
         """Today's items: `core` always fits the base budget; `bonus` is the optional
         extra block, offered only while the new-item queue is long."""
         c = self.config
+        if self._start(today) != today:  # today's review is already done
+            return {"core": [], "bonus": [], "bonus_offered": False,
+                    "queue": len(self.state["queue"]), "done_today": True}
         bonus = self.bonus_offered()
         full = plan(self.state, today, c["horizon_days"], c["base_budget"], c["new_cap"],
                     today_budget=c["base_budget"] + (c["bonus_budget"] if bonus else 0),
