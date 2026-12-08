@@ -40,6 +40,32 @@ def run(days=180, per_day=2, seed=1, skip=()):
     return rows, st
 
 
+def run_adaptive(accept_p, seed=2, days=180):
+    """Simulate the Store with the adaptive bonus, accepting it with probability accept_p."""
+    import tempfile
+    from datetime import date, timedelta
+    def _run(accept_p, seed=2, days=180):
+        rng = random.Random(seed); st = S.Store(tempfile.mkdtemp()); d0 = date(2027,1,1); k=0
+        late=reviews=intro=0; loads=[]; core_max=0
+        for day in range(days):
+            t = d0+timedelta(day)
+            for _ in range(2): st.add_item(f"i{k}", rng.choice("abcdef"), t); k+=1
+            out = st.today(t); take = out["core"]
+            if out["bonus_offered"]:
+                acc = rng.random() < accept_p; st.record_bonus(acc)
+                if acc: take = take + out["bonus"]
+            core_max = max(core_max, sum(r["minutes"] for r in out["core"]))
+            loads.append(sum(r["minutes"] for r in take))
+            for r in take:
+                it = st.state["items"][r["item"]]
+                if it["due_to"] and S._d(it["due_to"]) < t: late += 1
+                intro += r["new"]; reviews += not r["new"]
+            st.ingest({"date": str(t), "results": [{"item": r["item"], "band": r["band"],
+                "grade": rng.choices(["miss","hard","good","easy"],[15,20,50,15])[0]} for r in take]})
+        return dict(core_max=core_max, mean=sum(loads)/len(loads), intro=intro, late=late, reviews=reviews, rate=st.config["bonus_rate"])
+    return _run(accept_p, seed, days)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=180)

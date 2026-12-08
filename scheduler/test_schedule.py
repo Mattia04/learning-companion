@@ -252,9 +252,61 @@ def test_today_lists_items_with_band_and_stage(tmp_path):
     store.add_item("n1", "ode", today=D0)
     store.add_item("n2", "git", today=D0)
     store.replan(D0)
-    out = store.today(D0)
+    out = store.today(D0)["core"]
     assert {r["item"] for r in out} == {"n1", "n2"}
     assert all({"topic", "band", "stage", "new"} <= set(r) for r in out)
+
+
+# ---------- adaptive budget ----------
+
+def _store_with_queue(tmp_path, n):
+    store = S.Store(tmp_path)
+    for k in range(n):
+        store.add_item(f"n{k}", f"t{k % 4}", today=D0)
+    return store
+
+
+def test_no_bonus_when_queue_short(tmp_path):
+    store = _store_with_queue(tmp_path, 3)
+    store.replan(D0)
+    assert store.today(D0)["bonus"] == []
+
+
+def test_bonus_offered_when_queue_long_and_core_fits_base(tmp_path):
+    store = _store_with_queue(tmp_path, 20)
+    store.replan(D0)
+    out = store.today(D0)
+    core_min = sum(r["minutes"] for r in out["core"])
+    bonus_min = sum(r["minutes"] for r in out["bonus"])
+    assert core_min <= store.config["base_budget"] + 1e-9
+    assert 0 < bonus_min <= store.config["bonus_budget"] + 1e-9
+    core_ids = {r["item"] for r in out["core"]}
+    assert not core_ids & {r["item"] for r in out["bonus"]}
+
+
+def test_bonus_answers_move_acceptance_rate(tmp_path):
+    store = _store_with_queue(tmp_path, 1)
+    r0 = store.config["bonus_rate"]
+    store.record_bonus(True)
+    assert store.config["bonus_rate"] > r0
+    store.record_bonus(False)
+    store.record_bonus(False)
+    assert store.config["bonus_rate"] < r0
+
+
+def test_future_capacity_uses_expected_bonus(tmp_path):
+    store = _store_with_queue(tmp_path, 1)
+    store.config["bonus_rate"] = 0.0
+    assert store.planning_budget() == store.config["base_budget"]
+    store.config["bonus_rate"] = 0.5
+    assert store.planning_budget() == store.config["base_budget"] + 0.5 * store.config["bonus_budget"]
+
+
+def test_config_persists(tmp_path):
+    store = _store_with_queue(tmp_path, 1)
+    store.record_bonus(True)
+    store.save()
+    assert S.Store(tmp_path).config["bonus_rate"] == store.config["bonus_rate"]
 
 
 def test_promote_moves_queue_item_to_front(tmp_path):
@@ -273,7 +325,8 @@ def test_cli_add_plan_today(tmp_path):
     subprocess.run(py + ["plan", "--today", str(D0)], check=True)
     out = subprocess.run(py + ["today", "--today", str(D0)], check=True,
                          capture_output=True, text=True).stdout
-    assert json.loads(out)[0]["item"] == "x1"
+    assert json.loads(out)["core"][0]["item"] == "x1"
+    subprocess.run(py + ["bonus", "accept", "--today", str(D0)], check=True)
     fc = subprocess.run(py + ["forecast", "--today", str(D0), "--days", "7"], check=True,
                         capture_output=True, text=True).stdout
     assert "ode" in fc
@@ -304,3 +357,10 @@ def test_simulation_180_days_load_stays_within_budget():
             if iid in st["queue"]:
                 st["queue"].remove(iid)
     assert over == 0
+
+
+def test_adaptive_budget_keeps_reviews_on_time_when_bonus_sometimes_declined():
+    import simulate
+    r = simulate.run_adaptive(0.5)
+    assert r["core_max"] <= 5.0 + 1e-9
+    assert r["late"] / r["reviews"] < 0.10

@@ -13,7 +13,8 @@ Usage (all commands accept --log DIR and --today YYYY-MM-DD):
   schedule.py promote ITEM_ID               move a queued item to the front
   schedule.py ingest SESSION.json           apply graded results, then replan
   schedule.py plan [--days 90]              rebuild schedule.json
-  schedule.py today                         JSON list of today's items, in order
+  schedule.py today                         JSON {core, bonus}: today's items, in order
+  schedule.py bonus accept|decline          record the answer to today's bonus offer
   schedule.py forecast [--days 30]          daily load and next review per topic
 """
 from __future__ import annotations
@@ -136,9 +137,19 @@ def _pref_rank(day: date, lo: date, hi: date, pref: str) -> float:
 
 
 def plan(state: dict, today: date, days: int = 90, budget: float = DEFAULT_BUDGET,
-         new_cap: int = DEFAULT_NEW_CAP) -> dict:
+         new_cap: int = DEFAULT_NEW_CAP, today_budget: float | None = None,
+         today_new_cap: int | None = None, new_budget: float | None = None) -> dict:
     """Assign every scheduled item a date, then release queued new items. Returns
-    {iso_date: [ordered item ids]} covering at least `days` days from `today`."""
+    {iso_date: [ordered item ids]} covering at least `days` days from `today`.
+    `budget` is the expected daily capacity in minutes; `today_budget` and
+    `today_new_cap` override it for today only (used to build the bonus block).
+    `new_budget` (default `budget`) is the capacity new items may fill on future days:
+    reviews are planned against the guaranteed base, intake against the expected one."""
+    def cap(day):
+        return today_budget if (day == today and today_budget is not None) else budget
+
+    def ncap(day):
+        return today_new_cap if (day == today and today_new_cap is not None) else new_cap
     load: dict[date, float] = {}
     topics_on: dict[date, dict] = {}
     placed: dict[date, list] = {}
@@ -150,8 +161,11 @@ def plan(state: dict, today: date, days: int = 90, budget: float = DEFAULT_BUDGE
         topics_on[day][it["topic"]] = topics_on[day].get(it["topic"], 0) + 1
         placed.setdefault(day, []).append(it["id"])
 
-    def fits(it, day, limit=budget):
-        return load.get(day, 0.0) + item_cost(state, it) <= limit + 1e-9
+    def fits(it, day, share=1.0, limit=None):
+        return load.get(day, 0.0) + item_cost(state, it) <= (limit or cap(day)) * share + 1e-9
+
+    def new_limit(day):
+        return cap(day) if (day == today or new_budget is None) else new_budget
 
     reviews = [it for it in state["items"].values() if it.get("due_to")]
     overdue = [it for it in reviews if _d(it["due_to"]) < today]
@@ -178,7 +192,7 @@ def plan(state: dict, today: date, days: int = 90, budget: float = DEFAULT_BUDGE
         if ok:
             def score(d):
                 return (topics_on.get(d, {}).get(it["topic"], 0) * 1.0
-                        + load.get(d, 0.0) / budget
+                        + load.get(d, 0.0) / cap(d)
                         + 0.3 * _pref_rank(d, lo, hi, it.get("pref", "mid")))
             put(it, min(ok, key=lambda d: (score(d), d)))
             continue
@@ -195,8 +209,8 @@ def plan(state: dict, today: date, days: int = 90, budget: float = DEFAULT_BUDGE
     day, qi = today, 0
     while qi < len(queue) and day < today + timedelta(days):
         released = 0
-        while (qi < len(queue) and released < new_cap
-               and fits(queue[qi], day, budget * NEW_HEADROOM)):
+        while (qi < len(queue) and released < ncap(day)
+               and fits(queue[qi], day, NEW_HEADROOM, new_limit(day))):
             put(queue[qi], day)
             qi += 1
             released += 1
@@ -228,6 +242,10 @@ class Store:
     FILES = {"items": "state.json", "topics": "topics.json", "queue": "queue.json",
              "costs": "costs.json"}
 
+    CONFIG_DEFAULTS = {"base_budget": DEFAULT_BUDGET, "bonus_budget": 5.0, "bonus_rate": 0.5,
+                       "bonus_queue_threshold": 8, "new_cap": DEFAULT_NEW_CAP, "horizon_days": 90}
+    BONUS_ALPHA = 0.2
+
     def __init__(self, log_dir):
         self.dir = Path(log_dir)
         defaults = {"items": {}, "topics": {}, "queue": [], "costs": dict(DEFAULT_COSTS)}
@@ -235,6 +253,8 @@ class Store:
         for key, name in self.FILES.items():
             p = self.dir / name
             self.state[key] = json.loads(p.read_text()) if p.exists() else defaults[key]
+        p = self.dir / "config.json"
+        self.config = dict(self.CONFIG_DEFAULTS) | (json.loads(p.read_text()) if p.exists() else {})
         p = self.dir / "schedule.json"
         self.schedule = json.loads(p.read_text()) if p.exists() else {}
 
@@ -243,6 +263,19 @@ class Store:
         for key, name in self.FILES.items():
             (self.dir / name).write_text(json.dumps(self.state[key], indent=2, sort_keys=True) + "\n")
         (self.dir / "schedule.json").write_text(json.dumps(self.schedule, indent=2) + "\n")
+        (self.dir / "config.json").write_text(json.dumps(self.config, indent=2, sort_keys=True) + "\n")
+
+    # adaptive budget: future days are planned with the bonus you usually take
+    def planning_budget(self):
+        c = self.config
+        return c["base_budget"] + c["bonus_rate"] * c["bonus_budget"]
+
+    def record_bonus(self, accepted: bool):
+        r = self.config["bonus_rate"]
+        self.config["bonus_rate"] = round((1 - self.BONUS_ALPHA) * r + self.BONUS_ALPHA * float(accepted), 3)
+
+    def bonus_offered(self):
+        return len(self.state["queue"]) >= self.config["bonus_queue_threshold"]
 
     def add_item(self, iid, topic, today):
         if iid in self.state["items"]:
@@ -271,21 +304,46 @@ class Store:
                 c = self.state["costs"].get(k, DEFAULT_COSTS[k])
                 self.state["costs"][k] = round((1 - COST_ALPHA) * c + COST_ALPHA * r["minutes"], 3)
 
-    def replan(self, today, days=90, budget=DEFAULT_BUDGET, new_cap=DEFAULT_NEW_CAP):
-        self.schedule = plan(self.state, today, days, budget, new_cap)
+    def replan(self, today, days=None, budget=None, new_cap=None):
+        self.schedule = plan(self.state, today, days or self.config["horizon_days"],
+                             budget if budget is not None else self.config["base_budget"],
+                             new_cap if new_cap is not None else self.config["new_cap"],
+                             today_budget=self.config["base_budget"],
+                             new_budget=self.planning_budget())
         return self.schedule
 
     def today(self, today):
-        if str(today) not in self.schedule:
-            self.replan(today)
-        out = []
-        for iid in self.schedule.get(str(today), []):
+        """Today's items: `core` always fits the base budget; `bonus` is the optional
+        extra block, offered only while the new-item queue is long."""
+        c = self.config
+        bonus = self.bonus_offered()
+        full = plan(self.state, today, c["horizon_days"], c["base_budget"], c["new_cap"],
+                    today_budget=c["base_budget"] + (c["bonus_budget"] if bonus else 0),
+                    today_new_cap=c["new_cap"] * (2 if bonus else 1),
+                    new_budget=self.planning_budget()).get(str(today), [])
+        rows = []
+        for iid in full:
             it = self.state["items"][iid]
-            out.append({"item": iid, "topic": it["topic"], "band": item_band(self.state, it),
-                        "stage": topic_stage(self.state, it["topic"]),
-                        "new": it["step"] == -1 and not it.get("last_review"),
-                        "misses": it["misses"], "file": f"items/{it['topic']}/{iid}.md"})
-        return out
+            rows.append({"item": iid, "topic": it["topic"], "band": item_band(self.state, it),
+                         "stage": topic_stage(self.state, it["topic"]),
+                         "new": it["step"] == -1 and not it.get("last_review"),
+                         "minutes": item_cost(self.state, it),
+                         "misses": it["misses"], "file": f"items/{it['topic']}/{iid}.md"})
+        core, extra, used = [], [], 0.0
+        # Core gets the most urgent reviews first (window closing soonest); reviews with
+        # slack and new items go to the bonus, so declining it costs no lateness.
+        due = lambda r: self.state["items"][r["item"]]["due_to"] or "9999"
+        for r in sorted(rows, key=lambda r: (r["new"], due(r))):
+            if used + r["minutes"] <= c["base_budget"] + 1e-9 and (not r["new"] or
+                    sum(x["new"] for x in core) < c["new_cap"]):
+                core.append(r); used += r["minutes"]
+            else:
+                extra.append(r)
+        items = self.state["items"]
+        order = lambda rs: [next(r for r in rs if r["item"] == i)
+                            for i in order_day([r["item"] for r in rs], items)]
+        return {"core": order(core), "bonus": order(extra) if bonus else [],
+                "bonus_offered": bonus and bool(extra), "queue": len(self.state["queue"])}
 
     def forecast(self, today, days=30):
         lines = ["date        items  minutes"]
@@ -321,10 +379,11 @@ def main(argv=None):
     a = sub.add_parser("add"); a.add_argument("item"); a.add_argument("--topic", required=True)
     p = sub.add_parser("promote"); p.add_argument("item")
     i = sub.add_parser("ingest"); i.add_argument("session")
-    pl = sub.add_parser("plan"); pl.add_argument("--days", type=int, default=90)
-    pl.add_argument("--budget", type=float, default=DEFAULT_BUDGET)
-    pl.add_argument("--new-cap", type=int, default=DEFAULT_NEW_CAP)
+    pl = sub.add_parser("plan"); pl.add_argument("--days", type=int, default=None)
+    pl.add_argument("--budget", type=float, default=None)
+    pl.add_argument("--new-cap", type=int, default=None)
     sub.add_parser("today")
+    b = sub.add_parser("bonus"); b.add_argument("answer", choices=["accept", "decline"])
     f = sub.add_parser("forecast"); f.add_argument("--days", type=int, default=30)
     args = ap.parse_args(argv)
 
@@ -341,6 +400,9 @@ def main(argv=None):
         store.replan(today)
     elif args.cmd == "plan":
         store.replan(today, args.days, args.budget, args.new_cap)
+    elif args.cmd == "bonus":
+        store.record_bonus(args.answer == "accept")
+        store.replan(today)
     elif args.cmd == "today":
         print(json.dumps(store.today(today), indent=2))
     elif args.cmd == "forecast":
