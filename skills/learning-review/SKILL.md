@@ -58,9 +58,9 @@ If `keys/<today>/` already exists (for example, the morning task built it), reus
 - **Prune** the queue: `SCHED queue` lists waiting days. Offer to drop items that have waited for more than 60 days, as one line listing them. Only on the user's yes: run `SCHED drop <id>`, delete `items/<topic>/<id>.md`, then commit.
 
 ## Daily reminder (offer once, when the user first does a review)
-Spaced review only works if it happens. Offer: "Want a daily reminder? I can schedule a task that prepares your questions each morning and sends a notification." If they agree and the environment supports scheduled tasks:
-- **Schedule:** create a daily one at the time they choose. It should start a fresh session with the plugin repo and the learning-log repo attached, and send a push notification.
-- **What it does:** run section 1 (build and commit keys), then send "Today's review is ready: N questions (~M min)".
-- **Answering:** the user then opens that session or any session and says "quiz me". Because the keys are already committed, they're reused, not rebuilt.
+Spaced review only works if it happens. Offer: "Want a daily reminder? Each morning, your questions get prepared and you get a notification." If they agree and scheduled tasks are available:
+1. **Create one dedicated session** ("Daily learning review") with the learning-log repo attached. Tested: a task that starts a *fresh* session each day gets no repositories and can't reach a private log.
+2. **Create a daily scheduled task** that wakes that session (persistent session, not a new session per run) at the user's chosen time. Its prompt: run sections 0–1 (pull, `today`, write and commit the keys, push), then send a push notification "📚 Today's review is ready: N questions (~M min)". Send nothing when no review is due, and "⚠️ Review prep failed: <reason>" on failure.
+3. **Answering:** the user opens that session whenever suits them and says "quiz me". The committed keys are reused.
 
-If scheduled tasks aren't available, suggest a calendar reminder instead.
+The plugin must load in that session. In cloud environments, install it with a setup script (`claude plugin marketplace add <owner>/learning-companion` and `claude plugin install learning-companion@learning-companion`). If scheduled tasks aren't available, suggest a calendar reminder instead.
