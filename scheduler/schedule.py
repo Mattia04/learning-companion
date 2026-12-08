@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Learning-companion scheduler: the single authority on what is reviewed when.
+
+Standard library only. State lives in a learning-log folder:
+  state.json     per-item scheduling state
+  topics.json    topic -> score (0-100), stage, history
+  queue.json     approved new items waiting for a free slot (ordered)
+  costs.json     learned minutes per question band
+  schedule.json  planned calendar: date -> ordered item ids
+
+Usage (all commands accept --log DIR and --today YYYY-MM-DD):
+  schedule.py add ITEM_ID --topic TOPIC     queue a new item
+  schedule.py promote ITEM_ID               move a queued item to the front
+  schedule.py ingest SESSION.json           apply graded results, then replan
+  schedule.py plan [--days 90]              rebuild schedule.json
+  schedule.py today                         JSON list of today's items, in order
+  schedule.py forecast [--days 30]          daily load and next review per topic
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+# Successful-review windows in days (any day inside is fine), indexed by step.
+LADDER = [(1, 1), (2, 4), (5, 9), (15, 27), (40, 70), (90, 150)]
+MISS_WINDOW = (3, 10)
+GRADES = ("miss", "hard", "good", "easy")
+
+# Question bands: 0 = scaffolded (fill-step, reorder, explain-why, free recall)
+#                 1 = production (mini-problem, what-breaks-if, compare, estimate, ...)
+#                 2 = transfer (transfer, choose-the-method, critique, analogy, real code)
+MAX_LEVEL = 2
+DEFAULT_COSTS = {"0": 0.75, "1": 1.5, "2": 2.0}  # minutes per question
+COST_ALPHA = 0.3  # learning rate for cost estimates
+
+DEFAULT_BUDGET = 5.0  # minutes per day
+DEFAULT_NEW_CAP = 2  # new items per day
+NEW_HEADROOM = 0.8  # new items only fill up to this share of the budget
+
+STAGES = [(75, "expert"), (50, "proficient"), (25, "developing"), (0, "novice")]
+BAND_LIMITS = {"novice": (0, 1), "developing": (0, 2), "proficient": (0, 2), "expert": (1, 2)}
+GRADE_DELTA = {"miss": -8.0, "hard": 2.0, "good": 5.0, "easy": 8.0}
+BAND_WEIGHT = {0: 0.6, 1: 1.0, 2: 1.4}
+
+
+# ---------------------------------------------------------------- item state
+
+def new_item_state(iid: str, topic: str, added: date) -> dict:
+    return {"id": iid, "topic": topic, "added": str(added), "step": -1, "level": 0,
+            "streak": 0, "misses": 0, "pref": "mid", "due_from": None, "due_to": None,
+            "last_review": None, "history": []}
+
+
+def apply_grade(item: dict, grade: str, day: date) -> dict:
+    """Return the item's new state after a review graded `grade` on `day`."""
+    if grade not in GRADES:
+        raise ValueError(f"grade must be one of {GRADES}, got {grade!r}")
+    it = dict(item)
+    step = it["step"]
+    if grade == "miss":
+        it["step"] = max(0, step - 1)
+        it["level"] = max(0, it["level"] - 1)
+        it["streak"] = 0
+        it["misses"] += 1
+        it["pref"] = "mid"
+        lo, hi = MISS_WINDOW
+    else:
+        if grade == "hard":
+            it["step"] = max(0, step)
+            it["pref"] = "early"
+            gain = 1
+        else:
+            it["step"] = min(step + 1, len(LADDER) - 1)
+            it["pref"] = "late" if grade == "easy" else "mid"
+            gain = 2 if grade == "easy" else 1
+        it["streak"] += gain
+        if it["streak"] >= 2:
+            it["level"] = min(MAX_LEVEL, it["level"] + 1)
+            it["streak"] = 0
+        lo, hi = LADDER[it["step"]]
+    it["due_from"] = str(day + timedelta(lo))
+    it["due_to"] = str(day + timedelta(hi))
+    it["last_review"] = str(day)
+    return it
+
+
+# ---------------------------------------------------------------- topics
+
+def stage_of(score: float) -> str:
+    for threshold, name in STAGES:
+        if score >= threshold:
+            return name
+    return "novice"
+
+
+def effective_band(level: int, stage: str) -> int:
+    lo, hi = BAND_LIMITS[stage]
+    return max(lo, min(hi, level))
+
+
+def update_topic(topics: dict, topic: str, grade: str, band: int) -> None:
+    t = topics.setdefault(topic, {"score": 0.0, "stage": "novice", "history": []})
+    delta = GRADE_DELTA[grade] * BAND_WEIGHT.get(band, 1.0)
+    if delta > 0:
+        delta *= 1 - t["score"] / 110  # diminishing gains near the top
+    t["score"] = round(max(0.0, min(100.0, t["score"] + delta)), 2)
+    t["stage"] = stage_of(t["score"])
+
+
+def topic_stage(state: dict, topic: str) -> str:
+    return state.get("topics", {}).get(topic, {}).get("stage", "novice")
+
+
+def item_band(state: dict, item: dict) -> int:
+    return effective_band(item["level"], topic_stage(state, item["topic"]))
+
+
+def item_cost(state: dict, item: dict) -> float:
+    return state["costs"][str(item_band(state, item))]
+
+
+# ---------------------------------------------------------------- planner
+
+def _d(s: str) -> date:
+    return date.fromisoformat(s)
+
+
+def _pref_rank(day: date, lo: date, hi: date, pref: str) -> float:
+    """0 = ideal position inside the window, 1 = worst."""
+    span = max((hi - lo).days, 1)
+    pos = (day - lo).days / span
+    return {"early": pos, "late": 1 - pos, "mid": abs(pos - 0.5) * 2}[pref]
+
+
+def plan(state: dict, today: date, days: int = 90, budget: float = DEFAULT_BUDGET,
+         new_cap: int = DEFAULT_NEW_CAP) -> dict:
+    """Assign every scheduled item a date, then release queued new items. Returns
+    {iso_date: [ordered item ids]} covering at least `days` days from `today`."""
+    load: dict[date, float] = {}
+    topics_on: dict[date, dict] = {}
+    placed: dict[date, list] = {}
+
+    def put(it, day):
+        c = item_cost(state, it)
+        load[day] = load.get(day, 0.0) + c
+        topics_on.setdefault(day, {})
+        topics_on[day][it["topic"]] = topics_on[day].get(it["topic"], 0) + 1
+        placed.setdefault(day, []).append(it["id"])
+
+    def fits(it, day, limit=budget):
+        return load.get(day, 0.0) + item_cost(state, it) <= limit + 1e-9
+
+    reviews = [it for it in state["items"].values() if it.get("due_to")]
+    overdue = [it for it in reviews if _d(it["due_to"]) < today]
+    on_time = [it for it in reviews if _d(it["due_to"]) >= today]
+
+    # 1. Overdue: most overdue relative to its interval first, first day with room.
+    def urgency(it):
+        last = _d(it["last_review"]) if it.get("last_review") else _d(it["due_from"])
+        interval = max((_d(it["due_to"]) - last).days, 1)
+        return -(today - _d(it["due_to"])).days / interval
+
+    for it in sorted(overdue, key=lambda i: (urgency(i), i["id"])):
+        day = today
+        while not fits(it, day) and day < today + timedelta(days):
+            day += timedelta(1)
+        put(it, day)
+
+    # 2. On time: earliest deadline first, best-scoring day inside the window.
+    for it in sorted(on_time, key=lambda i: (i["due_to"], i["due_from"], i["id"])):
+        lo = max(_d(it["due_from"]), today)
+        hi = _d(it["due_to"])
+        window = [lo + timedelta(k) for k in range((hi - lo).days + 1)]
+        ok = [d for d in window if fits(it, d)]
+        if ok:
+            def score(d):
+                return (topics_on.get(d, {}).get(it["topic"], 0) * 1.0
+                        + load.get(d, 0.0) / budget
+                        + 0.3 * _pref_rank(d, lo, hi, it.get("pref", "mid")))
+            put(it, min(ok, key=lambda d: (score(d), d)))
+            continue
+        # No room in the window: slip to the first later day with room. A slightly
+        # late review costs little; an overloaded day threatens the daily habit.
+        day = hi + timedelta(1)
+        while not fits(it, day) and day < today + timedelta(days):
+            day += timedelta(1)
+        put(it, day)
+
+    # 3. New items from the queue: at most new_cap per day, only into spare room,
+    #    keeping headroom for the reviews they will generate.
+    queue = [state["items"][q] for q in state.get("queue", []) if q in state["items"]]
+    day, qi = today, 0
+    while qi < len(queue) and day < today + timedelta(days):
+        released = 0
+        while (qi < len(queue) and released < new_cap
+               and fits(queue[qi], day, budget * NEW_HEADROOM)):
+            put(queue[qi], day)
+            qi += 1
+            released += 1
+        day += timedelta(1)
+
+    items = state["items"]
+    return {str(d): order_day(ids, items) for d, ids in sorted(placed.items())}
+
+
+def order_day(ids: list, items: dict) -> list:
+    """Interleave topics so no two consecutive items share a topic when avoidable."""
+    by_topic: dict[str, list] = {}
+    for i in ids:
+        by_topic.setdefault(items[i]["topic"], []).append(i)
+    out, prev = [], None
+    while by_topic:
+        choices = sorted(by_topic, key=lambda t: (-len(by_topic[t]), t))
+        pick = next((t for t in choices if t != prev), choices[0])
+        out.append(by_topic[pick].pop(0))
+        if not by_topic[pick]:
+            del by_topic[pick]
+        prev = pick
+    return out
+
+
+# ---------------------------------------------------------------- store
+
+class Store:
+    FILES = {"items": "state.json", "topics": "topics.json", "queue": "queue.json",
+             "costs": "costs.json"}
+
+    def __init__(self, log_dir):
+        self.dir = Path(log_dir)
+        defaults = {"items": {}, "topics": {}, "queue": [], "costs": dict(DEFAULT_COSTS)}
+        self.state = {}
+        for key, name in self.FILES.items():
+            p = self.dir / name
+            self.state[key] = json.loads(p.read_text()) if p.exists() else defaults[key]
+        p = self.dir / "schedule.json"
+        self.schedule = json.loads(p.read_text()) if p.exists() else {}
+
+    def save(self):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        for key, name in self.FILES.items():
+            (self.dir / name).write_text(json.dumps(self.state[key], indent=2, sort_keys=True) + "\n")
+        (self.dir / "schedule.json").write_text(json.dumps(self.schedule, indent=2) + "\n")
+
+    def add_item(self, iid, topic, today):
+        if iid in self.state["items"]:
+            raise ValueError(f"item {iid!r} already exists")
+        self.state["items"][iid] = new_item_state(iid, topic, today)
+        self.state["queue"].append(iid)
+
+    def promote(self, iid):
+        self.state["queue"].remove(iid)
+        self.state["queue"].insert(0, iid)
+
+    def ingest(self, session: dict):
+        day = _d(session["date"])
+        for r in session["results"]:
+            it = self.state["items"][r["item"]]
+            band = r.get("band", item_band(self.state, it))
+            new = apply_grade(it, r["grade"], day)
+            new["history"] = it["history"] + [{"date": str(day), "grade": r["grade"],
+                                               "band": band, "qtype": r.get("qtype")}]
+            self.state["items"][r["item"]] = new
+            update_topic(self.state["topics"], it["topic"], r["grade"], band)
+            if r["item"] in self.state["queue"]:
+                self.state["queue"].remove(r["item"])
+            if r.get("minutes") is not None:
+                k = str(band)
+                c = self.state["costs"].get(k, DEFAULT_COSTS[k])
+                self.state["costs"][k] = round((1 - COST_ALPHA) * c + COST_ALPHA * r["minutes"], 3)
+
+    def replan(self, today, days=90, budget=DEFAULT_BUDGET, new_cap=DEFAULT_NEW_CAP):
+        self.schedule = plan(self.state, today, days, budget, new_cap)
+        return self.schedule
+
+    def today(self, today):
+        if str(today) not in self.schedule:
+            self.replan(today)
+        out = []
+        for iid in self.schedule.get(str(today), []):
+            it = self.state["items"][iid]
+            out.append({"item": iid, "topic": it["topic"], "band": item_band(self.state, it),
+                        "stage": topic_stage(self.state, it["topic"]),
+                        "new": it["step"] == -1 and not it.get("last_review"),
+                        "misses": it["misses"], "file": f"items/{it['topic']}/{iid}.md"})
+        return out
+
+    def forecast(self, today, days=30):
+        lines = ["date        items  minutes"]
+        for k in range(days):
+            d = str(today + timedelta(k))
+            ids = self.schedule.get(d, [])
+            mins = sum(item_cost(self.state, self.state["items"][i]) for i in ids)
+            lines.append(f"{d}  {len(ids):5d}  {mins:7.2f}")
+        lines += ["", "topic             stage        score  next review"]
+        nxt = {}
+        for d, ids in sorted(self.schedule.items()):
+            for i in ids:
+                nxt.setdefault(self.state["items"][i]["topic"], d)
+        for t in sorted({it["topic"] for it in self.state["items"].values()}):
+            info = self.state["topics"].get(t, {"stage": "novice", "score": 0})
+            lines.append(f"{t:17s} {info['stage']:12s} {info['score']:5.1f}  {nxt.get(t, '-')}")
+        lines.append(f"\nqueued new items: {len(self.state['queue'])}")
+        return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- CLI
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--log", default=argparse.SUPPRESS, help="learning-log folder (default: .)")
+    common.add_argument("--today", default=argparse.SUPPRESS, help="YYYY-MM-DD (default: today)")
+    ap.add_argument("--log", default=".")
+    ap.add_argument("--today", default=str(date.today()))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    _add_parser = sub.add_parser
+    sub.add_parser = lambda name, **kw: _add_parser(name, parents=[common], **kw)
+    a = sub.add_parser("add"); a.add_argument("item"); a.add_argument("--topic", required=True)
+    p = sub.add_parser("promote"); p.add_argument("item")
+    i = sub.add_parser("ingest"); i.add_argument("session")
+    pl = sub.add_parser("plan"); pl.add_argument("--days", type=int, default=90)
+    pl.add_argument("--budget", type=float, default=DEFAULT_BUDGET)
+    pl.add_argument("--new-cap", type=int, default=DEFAULT_NEW_CAP)
+    sub.add_parser("today")
+    f = sub.add_parser("forecast"); f.add_argument("--days", type=int, default=30)
+    args = ap.parse_args(argv)
+
+    today = _d(args.today)
+    store = Store(args.log)
+    if args.cmd == "add":
+        store.add_item(args.item, args.topic, today)
+        store.replan(today)
+    elif args.cmd == "promote":
+        store.promote(args.item)
+        store.replan(today)
+    elif args.cmd == "ingest":
+        store.ingest(json.loads(Path(args.session).read_text()))
+        store.replan(today)
+    elif args.cmd == "plan":
+        store.replan(today, args.days, args.budget, args.new_cap)
+    elif args.cmd == "today":
+        print(json.dumps(store.today(today), indent=2))
+    elif args.cmd == "forecast":
+        print(store.forecast(today, args.days))
+    store.save()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
