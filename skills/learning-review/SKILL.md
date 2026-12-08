@@ -52,7 +52,8 @@ If `keys/<today>/` already exists (for example, the morning task built it), reus
    - the next review date and the queue size.
 
 ## Other requests
-- **"What's coming up?"** → `SCHED --log <log> forecast`. Summarise the load and next date per topic.
+- **"What's coming up?"** → `SCHED --log <log> forecast`. Summarise the load and next date per topic. Also list the open projects in `projects/*.md` with their `next_date` and `next_cue`.
+- **Due project sessions.** At the end of a review (section 3), if any open project has `next_date <= today`, add one line: `Project session due: <slug>, <next_cue>` (a session itself runs in **learning-study**).
 - **"How am I doing on X?"** → `SCHED topics` plus that topic's recent session results.
 - **Promote** an item → `SCHED promote <id>`.
 - **Prune** the queue: `SCHED queue` lists waiting days. Offer to drop items that have waited for more than 60 days, as one line listing them. Only on the user's yes: run `SCHED drop <id>`, delete `items/<topic>/<id>.md`, then commit.
@@ -60,7 +61,7 @@ If `keys/<today>/` already exists (for example, the morning task built it), reus
 ## Daily reminder (offer once, when the user first does a review)
 Spaced review only works if it happens. Offer: "Want a daily reminder? Each morning, your questions get prepared and you get a notification." If they agree and scheduled tasks are available:
 1. **Create one dedicated session** ("Daily learning review") with the learning-log repo attached. Tested: a task that starts a *fresh* session each day gets no repositories and can't reach a private log.
-2. **Create a daily scheduled task** that wakes that session (persistent session, not a new session per run) at the user's chosen time. Its prompt: run sections 0–1 (pull, `today`, write and commit the keys, push), then send a push notification "📚 Today's review is ready: N questions (~M min)". Send nothing when no review is due, and "⚠️ Review prep failed: <reason>" on failure.
+2. **Create a daily scheduled task** that wakes that session (persistent session, not a new session per run) at the user's chosen time. Its prompt: run sections 0–1 (pull, `today`, write and commit the keys, push), then check `projects/*.md` for open projects with `next_date <= today`, and send a push notification "📚 Today's review is ready: N questions (~M min)", adding " · project session: <slug> (<next_cue>)" for each due project. If only a project session is due, send "📚 Project session today: <slug> (<next_cue>)". Send nothing when nothing is due, and "⚠️ Review prep failed: <reason>" on failure.
 3. **Answering:** the user opens that session whenever suits them and says "quiz me". The committed keys are reused.
 
 The plugin must load in that session. In cloud environments, install it with a setup script (`claude plugin marketplace add <owner>/learning-companion` and `claude plugin install learning-companion@learning-companion`). If scheduled tasks aren't available, suggest a calendar reminder instead.

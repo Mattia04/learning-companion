@@ -27,10 +27,50 @@ items/<topic>/<id>.md        one idea per file (human-readable)
 keys/<date>/<id>.md          answer keys, committed BEFORE the question is shown
 sessions/<date>.json         graded results → `schedule.py ingest`
 sessions/<date>.md           readable transcript: questions, answers, deep-dive notes
+projects/<slug>.md           learning projects (learning-study)
+questions.md                 questions notebook
 state.json  topics.json  queue.json  costs.json  config.json  schedule.json   (scheduler-owned)
 ```
 
 **Naming.** `topic` is a short kebab-case slug for a durable subject: `ode-integrators`, `monte-carlo`, `git-history`, `cpp-memory`, `quantum-spin`. Reuse an existing topic if possible (`schedule.py topics` lists them). An `id` is `<topic>-<short-slug>`, e.g. `ode-integrators-verlet-symplectic`.
+
+## Project file `projects/<slug>.md` (learning-study)
+At most 3 projects can have `status: open` at once.
+```markdown
+---
+slug: monte-carlo-integration
+status: open            # open | paused | done
+driving_question: "How do I estimate high-dimensional integrals, and how wrong can the estimate be?"
+created: 2026-12-08
+source: "Claude teaches"          # or "Book X ch. 3", "lecture notes week 5"
+next_date: 2026-12-09
+next_cue: "on the train"
+---
+## Map
+| # | Sub-question | Hooks onto | Status |
+|---|---|---|---|
+| 1 | Why does averaging random samples estimate an integral? | mean of a random variable | done |
+| 2 | How does the error shrink with N, and why 1/√N? | variance, CLT | in progress |
+
+## Sessions
+| Date | Min | Sub-q | Rebuild gaps | Quiz predicted/actual |
+|---|---|---|---|---|
+| 2026-12-08 | 20 | 1 | forgot the (b−a) factor | 3/3 → 2/3 |
+
+## Teach-back notes
+- 2026-12-08: couldn't say why samples must be independent → start of next session.
+
+## What I now know
+(written by the learner at the end)
+```
+
+## Questions notebook `questions.md`
+```markdown
+# Things I don't know about
+- [ ] Why does the CLT need finite variance? (2026-12-08, from project monte-carlo-integration)
+- [x] How does git rebase rewrite history? (2026-12-01, added by me) → project git-internals
+```
+Add a question only with the user's yes, or when the user writes "add question: …".
 
 ## Item file `items/<topic>/<id>.md`
 ```markdown

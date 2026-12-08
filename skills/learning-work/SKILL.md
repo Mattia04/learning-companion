@@ -44,7 +44,10 @@ The user is doing real work and wants to learn from it without being slowed down
    `💾 Save "<idea in ≤12 words>" for review? (y/n)`
    - Offer only ideas that will matter months from now (a mechanism, technique, pitfall or design principle). Skip trivia, syntax lookups and project-specific facts. 5 min/day absorbs about one new item every three days, so **be selective**: at most ~2 offers per task.
    - Unanswered offers expire silently. Never repeat an offer.
-4. **Record level evidence (silently).** When the user clearly shows their level on a topic, run `SCHED --log <log> observe <topic> <grade>`:
+4. **Offer to note a question, as one yes/no line**, only when the user shows curiosity about something outside the task ("I wonder why…", "never understood how…"), and at most once per task:
+   `❓ Add "<question>" to your questions? (y/n)`
+   On "y": append `- [ ] <question> (<date>, from work: <task in a few words>)` to `questions.md` in the log (format in `storage.md`), commit and push, the same way as a save. The notebook is where learning projects start.
+5. **Record level evidence (silently).** When the user clearly shows their level on a topic, run `SCHED --log <log> observe <topic> <grade>`:
    - they fixed it themselves after a hint → `good`;
    - they needed the full guide and the why → `hard`;
    - they used a wrong mental model → `miss`.
