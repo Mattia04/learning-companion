@@ -394,3 +394,18 @@ def test_queue_age_reports_waiting_days(tmp_path):
     ages = store.queue_ages(later)
     assert ages == [{"item": "old", "topic": "t", "waiting_days": 70},
                     {"item": "new", "topic": "t", "waiting_days": 0}]
+
+
+def test_after_todays_review_nothing_more_is_scheduled_today(tmp_path):
+    store = S.Store(tmp_path)
+    for i in ("a", "b", "c"):
+        store.add_item(i, i, today=D0)
+    store.replan(D0)
+    done = store.today(D0)["core"]
+    assert len(done) == 2  # new-item cap
+    store.ingest({"date": str(D0), "results": [
+        {"item": r["item"], "band": 0, "grade": "good"} for r in done]})
+    store.replan(D0)
+    assert store.schedule.get(str(D0), []) == []
+    assert store.today(D0)["core"] == []
+    assert "c" in store.schedule[str(D0 + timedelta(1))]

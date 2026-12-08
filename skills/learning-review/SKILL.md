@@ -20,7 +20,7 @@ About 5 minutes of typed answers. The **scheduler decides what and in what order
 ## 1. Build today's session (before the user sees anything)
 If `keys/<today>/` already exists (for example, the morning task built it), reuse those keys: skip to section 2 and ask exactly those questions.
 
-1. Run `SCHED --log <log> today` → `{core, bonus, bonus_offered, queue}`. Each row has: item, topic, band, stage, new, misses, file.
+1. Run `SCHED --log <log> today` → `{core, bonus, bonus_offered, queue}`. If it returns `done_today: true`, say today's review is done, give the next review date from `forecast`, and stop (unless they ask for an extra study session → **learning-study**). Each row has: item, topic, band, stage, new, misses, file.
 2. For each row in **core**, and in **bonus** when it's offered:
    - Read the item file.
    - Pick a block from `question-types.md` in that row's band. Avoid the block used last time (check the item's past keys in `keys/`). For an item with misses, prefer a *similar* variant over the identical question.
