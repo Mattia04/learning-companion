@@ -17,7 +17,7 @@ The user is doing real work and wants to learn from it without being slowed down
 ## Locate files once per session
 - **Scheduler:** `scheduler/schedule.py` inside this skill's folder (standalone upload) or `../../scheduler/schedule.py` (plugin). Call it `SCHED`.
 - **Shared references:** `shared/` in the same two places. Read `pedagogy.md` once per session.
-- **Learning log:** see `shared/storage.md` → "Finding the log". If there's none, everything below still applies except saving, and you mention the setup once.
+- **Learning log:** see `shared/storage.md` → "Finding the log". Look for it lazily, at the first approved save, and self-attach it (step 4) if needed. If there's still none, everything below still applies except saving, and an approved idea is printed as `⚠️ Not saved` so it isn't lost.
 
 ## Modes (default `on`; the user switches in plain words, and the mode lasts the session)
 | Mode | Trigger phrases | Behaviour |
