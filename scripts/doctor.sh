@@ -48,7 +48,7 @@ fi
 
 if [ -n "${LEARNING_LOG_REPO:-}" ] && [ -n "$log" ]; then
   ok "LEARNING_LOG_REPO is set: $LEARNING_LOG_REPO"
-elif [ "$cloud" = 1 ] && [ -z "${LEARNING_LOG_REPO:-}" ]; then
+elif [ "$cloud" = 1 ] && [ -n "$log" ]; then
   bad "LEARNING_LOG_REPO isn't saved in this cloud environment, so new sessions won't find the log"
   needs_setup=1
 fi
