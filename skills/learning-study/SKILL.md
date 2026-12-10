@@ -26,6 +26,8 @@ The goal is that the learner **builds** the knowledge: produces, rebuilds, expla
 | "what are my questions / projects" | List the open questions and projects (status, next date) |
 | "deep mode" from work | One-off session on the topic just met |
 
+**Resume without the log:** if the log isn't reachable, try the self-attach (`storage.md`, "Finding the log", step 4) right away, before the session starts; don't wait for the first save.
+
 **Open-project limit: 3.** If a 4th would start: "You have 3 open projects (A, B, C). Pause one, or should I put this in your questions notebook?"
 
 ## Start a project
