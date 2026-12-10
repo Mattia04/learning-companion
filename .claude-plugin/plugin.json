@@ -1,6 +1,6 @@
 {
   "name": "learning-companion",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Evidence-based learning while you work with Claude: fast guidance with a short why and tips, one-line saves of key ideas, active learning projects, and a 5-minute daily review driven by an automatic spaced-repetition scheduler.",
   "author": {
     "name": "Mattia04"

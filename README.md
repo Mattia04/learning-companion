@@ -21,7 +21,7 @@ Switch the work mode any time: "learning off" / "just do it", "learning on", "te
 - **Pauses:** after missed days, the overdue items are spread out over the following days.
 - **Adaptive bonus:** a guaranteed 5-minute core, plus an optional 5-minute bonus when new items are queued. It learns how often you accept the bonus and plans with that.
 - **Level tracking:** a level per topic (novice → developing → proficient → expert) from your answers. It sets the question difficulty and how deep explanations go.
-- **Simulations:** `python3 scheduler/simulate.py` runs one. Tests: `python3 -m pytest scheduler`.
+- **Simulations:** `python3 scheduler/simulate.py` runs one. Tests: `python3 -m pytest scheduler scripts`.
 
 > Capacity reality: 5 min/day absorbs about one new idea every three days. The skills therefore offer saves selectively, and the queue absorbs the rest.
 
@@ -31,7 +31,9 @@ Switch the work mode any time: "learning off" / "just do it", "learning on", "te
 /plugin marketplace add Mattia04/learning-companion
 /plugin install learning-companion@learning-companion
 ```
-The plugin's SessionStart hook loads the always-on rules into every session.
+Then **start a new session**. If setup isn't done yet, Claude offers a guided setup in its first reply: say yes and it creates your private learning log on GitHub, saves your cloud settings, and turns on the daily reminder, asking you to approve each step. You can also start it any time by saying "set up learning companion".
+
+The plugin's SessionStart hook loads the always-on rules into every session, and runs a quick read-only check (`scripts/doctor.sh`) to see whether setup is finished.
 
 **claude.ai (all devices):**
 1. Run `./scripts/build.sh`, then upload each zip from `dist/` under Settings → Capabilities → Skills.
@@ -39,11 +41,13 @@ The plugin's SessionStart hook loads the always-on rules into every session.
 3. Turn off the built-in "learn" skill so the two don't compete.
 
 ## Get the most out of it
-1. **Create a private learning-log repo** (any name containing `learning-log`). All your items, answer keys and session results live there. In cloud environments, set the environment variable `LEARNING_LOG_REPO=owner/learning-log`. Any session then attaches the log by itself the first time it needs it, so you don't have to select it when you start a session. Locally, set `LEARNING_LOG=/path/to/checkout`. Claude sets up the layout the first time.
-2. **Turn on the daily reminder.** After your first review, accept Claude's offer. Claude creates a dedicated "Daily learning review" session with your log attached, plus a morning task that prepares and commits that day's questions there and notifies you. Then, whenever it suits you, open that session and say "quiz me".
-3. **Cloud sessions:** add the two `claude plugin` install commands above to your environment's setup script, so every session has the plugin.
-4. **Answer by typing.** Grading against a pre-committed key only works if you commit to an answer.
-5. **Say yes sparingly.** Save mechanisms, techniques and pitfalls; skip trivia.
+1. **Say yes to the guided setup.** It covers everything below. To check at any time, ask Claude "is the learning companion set up?".
+2. **What setup does, if you'd rather do it by hand:**
+   - A **private learning-log repo** (any name containing `learning-log`) holds your items, answer keys and session results. In cloud environments, set `LEARNING_LOG_REPO=owner/learning-log`: any session then attaches the log by itself the first time it needs it. Locally, clone it to `~/learning-log` or set `LEARNING_LOG=/path/to/checkout`. Claude sets up the layout the first time.
+   - **Cloud sessions:** the two `claude plugin` install commands go in your environment's setup script (as `claude plugin marketplace add Mattia04/learning-companion` and `claude plugin install learning-companion@learning-companion`), so every session has the plugin.
+   - **Daily reminder:** a dedicated "Daily learning review" session with your log attached, plus a morning task that prepares and commits that day's questions there and notifies you. Open that session whenever it suits you and say "quiz me".
+3. **Answer by typing.** Grading against a pre-committed key only works if you commit to an answer.
+4. **Say yes sparingly.** Save mechanisms, techniques and pitfalls; skip trivia.
 
 Limitation: claude.ai chat can't reach a private git repo, so reviews and saving items need Claude Code. Explanations and study mode work everywhere.
 

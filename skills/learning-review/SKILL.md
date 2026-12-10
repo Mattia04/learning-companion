@@ -14,7 +14,7 @@ description: >
 About 5 minutes of typed answers. The **scheduler decides what and in what order**; never pick items yourself. Read `shared/pedagogy.md`, `shared/question-types.md` and `shared/storage.md`, found in this skill's folder or in `../../shared/` in the plugin. Run the scheduler `SCHED` from `scheduler/schedule.py` in the same two places.
 
 ## 0. Setup checks
-- **Find the learning log** (`storage.md` → "Finding the log", including step 4, self-attach). If there's still none, offer the first-time setup and stop.
+- **Find the learning log** (`storage.md` → "Finding the log", including step 4, self-attach). If there's still none, offer the guided setup (`instructions/setup.md` in the plugin, `../../instructions/setup.md` from here) and stop.
 - **Pull** the log (`git pull`) so state from other sessions is current.
 
 ## 1. Build today's session (before the user sees anything)

@@ -16,7 +16,7 @@ Look for the log in this order:
 
 If there's still no log:
 - **An approved save:** don't lose it. Print it as `⚠️ Not saved (no log access): "<idea>"`, with a one-line reason, so the user can save it later from a session that has the log.
-- **Otherwise:** tell the user once: "The review features need a private git repo for your learning log. Create an empty private repo, and either attach it or set `LEARNING_LOG_REPO=owner/name` in your environment, and I'll set it up."
+- **Otherwise:** offer the guided setup once: "The review features need a learning log (a private GitHub repo). I can set it up for you in ~3 minutes. Set it up now? (y/n)". On yes, follow `instructions/setup.md` in the plugin (`../instructions/setup.md` from this file). The user can also start it any time with "set up learning companion".
 
 Until then, work mode and study mode run without capture.
 
