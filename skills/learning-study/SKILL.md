@@ -32,7 +32,7 @@ The goal is that the learner **builds** the knowledge: produces, rebuilds, expla
 
 ## Start a project
 1. **Driving question.** Ask what they want to be able to *do or answer* when done, in their own words. If they arrived with a topic, not a question, ask for a question. Use the notebook (`questions.md`) for ideas if they're unsure. Curiosity about a real gap is what makes things stick (Loewenstein 1994; Gruber et al. 2014).
-2. **2-minute diagnostic.** "Before anything else, write what you already know about this, even fragments." Also run `SCHED topics` for any recorded stages. Don't correct anything yet; just note it.
+2. **2-minute diagnostic.** "Before anything else, write what you already know about this, even fragments." Also run `SCHED topics` for any recorded stages. Don't correct anything yet; just note it. Once the map is drawn, set the topic's size: `SCHED size <topic> N`, with N ≈ 6–10 key ideas per sub-question of the map (the score is measured against it).
 3. **Map.** Propose 3–7 sub-questions, ordered so each builds on the previous one. Next to each, name a topic they already know that it hooks onto: what you already know decides how much you take in (Recht & Leslie 1988). They edit or approve it.
 4. **Sources.** Ask once: "Do you have a source you want to work from (chapter, paper, notes, transcript)? Otherwise I'll teach it."
 5. **Save.** Write `projects/<slug>.md` (format in `storage.md`), commit "Start project <slug>", and push. Then, if time remains, run the first session.

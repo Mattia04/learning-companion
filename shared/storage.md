@@ -128,8 +128,9 @@ Then:
   - easy → next step, later dates preferred;
   - hard → same step, earlier dates preferred;
   - miss → a 3–10 day window, one step down the ladder, and the question band steps down one level.
-- **Bands:** two successes (easy counts double) raise the item's band, capped at 2. The topic stage also clamps it: novice topics max band 1, expert topics min band 1.
-- **Topic score 0–100:** each graded answer adds (miss −8, hard +2, good +5, easy +8) × the band weight (0.6 / 1.0 / 1.4), with gains shrinking near 100. Stages: novice <25, developing <50, proficient <75, expert ≥75. Work-time evidence: `schedule.py observe <topic> <grade>`.
+- **Bands:** two successes (easy counts double) raise the item's band, capped at 2. Expert topics never get band 0.
+- **Topic score 0–100 = what you know, not how the last quizzes went:** 100 × Σ mastery of the topic's ideas ÷ the topic's `size` (estimated key ideas in the whole subject, default 40; set it with `schedule.py size <topic> N` when a topic or project starts: ~6–10 ideas per sub-question of the map or chapter of the course). An idea's mastery comes from the retention it has *proven*, its ladder step: 0.15 (remembered after a day), 0.3, 0.45, 0.65, 0.85, 1.0 (after 3–5 months). A background question answered well counts 0.3. So a good session moves the score a little, and only time plus correct recalls move it a lot.
+- **Stage** (novice <25, developing <50, proficient <75, expert ≥75) uses the higher of the score and `work_level`. Work-time evidence (`schedule.py observe <topic> <grade>`) moves only `work_level`, so a topic you use well at work gets deeper explanations without inflating what you "know".
 - **Budget:**
   - The **core** always fits `base_budget` (5 min) and holds the most urgent reviews.
   - When the queue holds ≥ `bonus_queue_threshold` items, an optional **bonus** (`bonus_budget`, 5 min) is offered.

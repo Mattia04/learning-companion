@@ -31,9 +31,7 @@ def run(days=180, per_day=2, seed=1, skip=()):
         new = sum(1 for i in todays if i in st["queue"])
         for iid in todays:
             g = rng.choices(["miss", "hard", "good", "easy"], [15, 20, 50, 15])[0]
-            band = S.item_band(st, st["items"][iid])
             st["items"][iid] = S.apply_grade(st["items"][iid], g, today)
-            S.update_topic(st["topics"], st["items"][iid]["topic"], g, band)
             if iid in st["queue"]:
                 st["queue"].remove(iid)
         rows.append((str(today), len(todays), mins, new, len(st["queue"])))
@@ -78,4 +76,5 @@ if __name__ == "__main__":
     active = [r for r in rows if r[1]]
     print(f"\nmax load {max(r[2] for r in rows):.2f} min, mean {sum(r[2] for r in active)/len(active):.2f} min, "
           f"reviewed items {sum(r[1] for r in rows)}, introduced {sum(r[3] for r in rows)}")
+    S.knowledge_scores(st)
     print({t: (v['stage'], v['score']) for t, v in st['topics'].items()})

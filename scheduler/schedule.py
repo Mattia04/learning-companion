@@ -3,7 +3,8 @@
 
 Standard library only. State lives in a learning-log folder:
   state.json     per-item scheduling state
-  topics.json    topic -> score (0-100), stage, history
+  topics.json    topic -> score (0-100: how much of the topic is known and retained),
+                 size (estimated key ideas in the whole topic), work_level, stage
   queue.json     approved new items waiting for a free slot (ordered)
   costs.json     learned minutes per question band
   schedule.json  planned calendar: date -> ordered item ids
@@ -16,6 +17,7 @@ Usage (all commands accept --log DIR and --today YYYY-MM-DD):
   schedule.py today                         JSON {core, bonus, background}: today's questions, in order
   schedule.py observe TOPIC GRADE [--band N]  work-time evidence about a topic level
   schedule.py topics                        JSON: topic -> score, stage
+  schedule.py size TOPIC N                  set how many key ideas the whole topic has
   schedule.py queue                         JSON: queued items with waiting days
   schedule.py drop ITEM_ID                  remove an item (pruning)
   schedule.py bonus accept|decline          record the answer to today's bonus offer
@@ -62,7 +64,20 @@ DEFAULT_NEW_CAP = 2  # new items per day
 NEW_HEADROOM = 0.8  # new items only fill up to this share of the budget
 
 STAGES = [(75, "expert"), (50, "proficient"), (25, "developing"), (0, "novice")]
-BAND_LIMITS = {"novice": (0, 1), "developing": (0, 2), "proficient": (0, 2), "expert": (1, 2)}
+# Item level already gates the band; the topic stage only keeps experts off band 0.
+BAND_LIMITS = {"novice": (0, 2), "developing": (0, 2), "proficient": (0, 2), "expert": (1, 2)}
+
+# Topic score = knowledge, not quiz performance:
+#   100 * sum(mastery of each idea) / max(size, number of ideas)
+# An idea's mastery grows with the retention it has *proven*: the ladder step it
+# reached (step 0 = remembered after 1 day ... step 5 = after 3-5 months). A fresh
+# idea answered perfectly is still mostly unproven, so one good quiz moves little.
+MASTERY = {-1: 0.0, 0: 0.15, 1: 0.3, 2: 0.45, 3: 0.65, 4: 0.85, 5: 1.0}
+BACKGROUND_KNOWN = 0.3  # a background question answered well once: known, not yet proven
+DEFAULT_TOPIC_SIZE = 40  # key ideas in a whole subject (about a university course)
+
+# Work-time evidence (observe) keeps a separate level, used only to pick the
+# explanation depth for topics with little review history.
 GRADE_DELTA = {"miss": -8.0, "hard": 2.0, "good": 5.0, "easy": 8.0}
 BAND_WEIGHT = {0: 0.6, 1: 1.0, 2: 1.4}
 
@@ -121,13 +136,40 @@ def effective_band(level: int, stage: str) -> int:
     return max(lo, min(hi, level))
 
 
+def new_topic() -> dict:
+    return {"score": 0.0, "size": DEFAULT_TOPIC_SIZE, "work_level": 0.0,
+            "stage": "novice", "history": []}
+
+
 def update_topic(topics: dict, topic: str, grade: str, band: int) -> None:
-    t = topics.setdefault(topic, {"score": 0.0, "stage": "novice", "history": []})
+    """Work-time evidence (observe): moves work_level, never the knowledge score."""
+    t = topics.setdefault(topic, new_topic())
+    w = t.get("work_level", 0.0)
     delta = GRADE_DELTA[canonical_grade(grade)] * BAND_WEIGHT.get(band, 1.0)
     if delta > 0:
-        delta *= 1 - t["score"] / 110  # diminishing gains near the top
-    t["score"] = round(max(0.0, min(100.0, t["score"] + delta)), 2)
-    t["stage"] = stage_of(t["score"])
+        delta *= 1 - w / 110  # diminishing gains near the top
+    t["work_level"] = round(max(0.0, min(100.0, w + delta)), 2)
+    t["stage"] = stage_of(max(t.get("score", 0.0), t["work_level"]))
+
+
+def knowledge_scores(state: dict, background_asked: list | None = None) -> None:
+    """Recompute every topic's knowledge score and stage from the items' proven
+    retention (plus background questions answered well, which have no item)."""
+    topics = state.setdefault("topics", {})
+    mastery: dict[str, list] = {}
+    for it in state["items"].values():
+        mastery.setdefault(it["topic"], []).append(MASTERY[it["step"]])
+    for r in background_asked or []:
+        if r.get("item") not in state["items"] and canonical_grade(r["grade"]) in ("good", "easy"):
+            mastery.setdefault(r["topic"], []).append(BACKGROUND_KNOWN)
+    for name in set(topics) | set(mastery):
+        t = topics.setdefault(name, new_topic())
+        for k, v in new_topic().items():
+            t.setdefault(k, v)
+        ms = mastery.get(name, [])
+        t["score"] = round(100 * sum(ms) / max(t["size"], len(ms), 1), 1)
+        # the stage sets question bands and explanation depth: work evidence counts too
+        t["stage"] = stage_of(max(t["score"], t["work_level"]))
 
 
 def topic_stage(state: dict, topic: str) -> str:
@@ -294,6 +336,7 @@ class Store:
         self.schedule = json.loads(p.read_text()) if p.exists() else {}
 
     def save(self):
+        knowledge_scores(self.state, self.config.get("background_asked"))
         self.dir.mkdir(parents=True, exist_ok=True)
         for key, name in self.FILES.items():
             (self.dir / name).write_text(json.dumps(self.state[key], indent=2, sort_keys=True) + "\n")
@@ -365,7 +408,6 @@ class Store:
         self.config.setdefault("background_last", {})[topic] = str(day)
         self.config.setdefault("background_asked", []).append(
             {"date": str(day), "topic": topic, "item": r.get("item"), "grade": r["grade"]})
-        update_topic(self.state["topics"], topic, grade, band)
         if grade in ("miss", "hard") and r.get("item"):
             iid = r["item"]
             it = self.state["items"].get(iid) or new_item_state(iid, topic, day)
@@ -387,13 +429,13 @@ class Store:
             new["history"] = it["history"] + [{"date": str(day), "grade": r["grade"],
                                                "band": band, "qtype": r.get("qtype")}]
             self.state["items"][r["item"]] = new
-            update_topic(self.state["topics"], it["topic"], r["grade"], band)
             if r["item"] in self.state["queue"]:
                 self.state["queue"].remove(r["item"])
             if r.get("minutes") is not None:
                 k = str(band)
                 c = self.state["costs"].get(k, DEFAULT_COSTS[k])
                 self.state["costs"][k] = round((1 - COST_ALPHA) * c + COST_ALPHA * r["minutes"], 3)
+        knowledge_scores(self.state, self.config.get("background_asked"))
 
     def replan(self, today, days=None, budget=None, new_cap=None):
         today = self._start(today)
@@ -489,6 +531,8 @@ def main(argv=None):
     o.add_argument("topic"); o.add_argument("grade", choices=ALL_GRADES)
     o.add_argument("--band", type=int, default=1)
     sub.add_parser("topics", help="JSON of topic scores and stages")
+    sz = sub.add_parser("size", help="set how many key ideas the whole topic has")
+    sz.add_argument("topic"); sz.add_argument("n", type=int)
     dr = sub.add_parser("drop", help="remove an item (pruning)"); dr.add_argument("item")
     sub.add_parser("queue", help="JSON of queued items with waiting days")
     b = sub.add_parser("bonus"); b.add_argument("answer", choices=["accept", "decline"])
@@ -515,8 +559,12 @@ def main(argv=None):
         store.replan(today)
     elif args.cmd == "queue":
         print(json.dumps(store.queue_ages(today), indent=2))
+    elif args.cmd == "size":
+        store.state["topics"].setdefault(args.topic, new_topic())["size"] = max(1, args.n)
     elif args.cmd == "topics":
-        print(json.dumps({t: {"score": v["score"], "stage": v["stage"]}
+        knowledge_scores(store.state, store.config.get("background_asked"))
+        print(json.dumps({t: {"score": v["score"], "stage": v["stage"], "size": v["size"],
+                              "ideas": sum(1 for i in store.state["items"].values() if i["topic"] == t)}
                           for t, v in sorted(store.state["topics"].items())}, indent=2))
     elif args.cmd == "bonus":
         store.record_bonus(args.answer == "accept")

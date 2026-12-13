@@ -22,7 +22,7 @@ Switch the work mode any time: "learning off" / "just do it", "learning on", "te
 - **Gentle intake:** at most 2 new items a day.
 - **Pauses:** after missed days, the overdue items are spread out over the following days.
 - **Adaptive bonus:** a guaranteed 5-minute core, plus an optional 5-minute bonus when new items are queued. It learns how often you accept the bonus and plans with that.
-- **Level tracking:** a level per topic (novice → developing → proficient → expert) from your answers. It sets the question difficulty and how deep explanations go.
+- **Knowledge per topic:** a 0–100 score of how much of the subject you know *and retain*: the ideas you've reviewed, weighted by how long you've proven to remember them, over the estimated size of the whole subject. One good quiz moves it little. A level (novice → developing → proficient → expert) derived from it, and from what you show at work, sets how deep explanations go.
 - **Simulations:** `python3 scheduler/simulate.py` runs one. Tests: `python3 -m pytest scheduler scripts`.
 
 > Capacity reality: 5 min/day absorbs about one new idea every three days. The skills therefore offer saves selectively, and the queue absorbs the rest.

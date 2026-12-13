@@ -78,17 +78,49 @@ def test_invalid_grade_rejected():
 
 # ---------- topic levels ----------
 
-def test_topic_score_moves_with_grades_and_maps_to_stage():
+def test_observe_moves_work_level_and_stage_but_not_knowledge():
     topics = {}
     S.update_topic(topics, "ode", "good", band=1)
-    assert topics["ode"]["score"] > 0
-    before = topics["ode"]["score"]
+    assert topics["ode"]["work_level"] > 0 and topics["ode"]["score"] == 0
+    before = topics["ode"]["work_level"]
     S.update_topic(topics, "ode", "miss", band=1)
-    assert topics["ode"]["score"] < before
+    assert topics["ode"]["work_level"] < before
     for _ in range(100):
         S.update_topic(topics, "ode", "easy", band=2)
-    assert topics["ode"]["score"] <= 100
+    assert topics["ode"]["work_level"] <= 100
     assert topics["ode"]["stage"] == "expert"
+    assert topics["ode"]["score"] == 0
+
+
+def test_knowledge_is_coverage_times_proven_retention():
+    st = {"items": {f"i{k}": new_item("i%d" % k, "law", step=1) for k in range(6)}, "topics": {}}
+    S.knowledge_scores(st)
+    t = st["topics"]["law"]
+    # 6 ideas remembered over a few days, out of a 40-idea subject: well under 10
+    assert t["score"] == round(100 * 6 * S.MASTERY[1] / S.DEFAULT_TOPIC_SIZE, 1)
+    assert t["score"] < 10 and t["stage"] == "novice"
+    st["topics"]["law"]["size"] = 6
+    for it in st["items"].values():
+        it["step"] = 5
+    S.knowledge_scores(st)
+    assert st["topics"]["law"]["score"] == 100.0
+
+
+def test_one_great_session_moves_knowledge_little(tmp_path):
+    """The 2026-12-13 case: a few good/easy answers took the old score from 28 to 48."""
+    st = S.Store(tmp_path)
+    for k in range(6):
+        st.add_item(f"law-{k}", "law", D0)
+    day = D0
+    for _ in range(3):
+        st.ingest({"date": str(day), "results": [
+            {"item": f"law-{k}", "band": 1, "grade": "perfect"} for k in range(6)]})
+        before = st.state["topics"]["law"]["score"]
+        day += timedelta(1)
+    st.ingest({"date": str(day), "results": [
+        {"item": f"law-{k}", "band": 1, "grade": "perfect"} for k in range(6)]})
+    assert st.state["topics"]["law"]["score"] - before < 6
+    assert st.state["topics"]["law"]["score"] < 15
 
 
 def test_stage_thresholds():
@@ -100,8 +132,8 @@ def test_stage_thresholds():
 
 
 def test_effective_band_respects_stage():
-    # novice topics never get the hardest band; experts skip the easiest
-    assert S.effective_band(2, "novice") == 1
+    # the item level sets the band; experts skip the easiest
+    assert S.effective_band(2, "novice") == 2
     assert S.effective_band(0, "expert") == 1
     assert S.effective_band(1, "developing") == 1
 
@@ -371,7 +403,7 @@ def test_cli_observe_updates_topic_and_topics_lists_it(tmp_path):
     subprocess.run(py + ["observe", "monte-carlo", "good", "--today", str(D0)], check=True)
     out = json.loads(subprocess.run(py + ["topics"], check=True, capture_output=True,
                                     text=True).stdout)
-    assert out["monte-carlo"]["score"] > 0
+    assert out["monte-carlo"]["score"] == 0  # work evidence isn't knowledge
     assert out["monte-carlo"]["stage"] == "novice"
 
 
@@ -472,7 +504,7 @@ def test_background_rotates_topics_and_respects_interval(tmp_path):
     assert st.background_due(D0 + timedelta(1)) is None
     assert st.background_due(D0 + timedelta(2))["topic"] == "python"
     assert "cpp-raii" not in st.state["items"]  # answered well: no item created
-    assert st.state["topics"]["cpp"]["score"] > 0
+    assert st.state["topics"]["cpp"]["score"] == round(100 * S.BACKGROUND_KNOWN / S.DEFAULT_TOPIC_SIZE, 1)
 
 
 def test_poorly_answered_background_question_becomes_a_scheduled_item(tmp_path):
@@ -492,3 +524,11 @@ def test_insert_mixed_prefers_gap_between_same_topic_neighbours():
     rows = [{"topic": "a"}, {"topic": "b"}, {"topic": "c"}, {"topic": "c"}]
     out = S.insert_mixed(rows, {"topic": "x"})
     assert [r["topic"] for r in out] == ["a", "b", "c", "x", "c"]
+
+
+def test_cli_size_sets_topic_size(tmp_path):
+    py = [sys.executable, str(Path(S.__file__)), "--log", str(tmp_path)]
+    subprocess.run(py + ["add", "law-a", "--topic", "law", "--today", str(D0)], check=True)
+    subprocess.run(py + ["size", "law", "10", "--today", str(D0)], check=True)
+    out = json.loads(subprocess.run(py + ["topics"], check=True, capture_output=True, text=True).stdout)
+    assert out["law"]["size"] == 10 and out["law"]["ideas"] == 1
