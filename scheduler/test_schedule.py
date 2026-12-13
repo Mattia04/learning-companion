@@ -409,3 +409,86 @@ def test_after_todays_review_nothing_more_is_scheduled_today(tmp_path):
     assert store.schedule.get(str(D0), []) == []
     assert store.today(D0)["core"] == []
     assert "c" in store.schedule[str(D0 + timedelta(1))]
+
+
+# ---------- learner-facing grade scale ----------
+
+@pytest.mark.parametrize("label,grade", [("perfect", "easy"), ("correct", "good"),
+                                         ("imprecise", "hard"), ("partial", "hard"),
+                                         ("wrong", "miss")])
+def test_five_level_scale_maps_to_scheduling_grades(label, grade):
+    assert S.canonical_grade(label) == grade
+    a = S.apply_grade(new_item("a", step=2), label, D0)
+    b = S.apply_grade(new_item("a", step=2), grade, D0)
+    assert a == b
+
+
+def test_unknown_grade_is_rejected():
+    with pytest.raises(ValueError):
+        S.canonical_grade("so-so")
+
+
+def test_ingest_accepts_new_labels_and_keeps_them_in_history(tmp_path):
+    st = S.Store(tmp_path)
+    st.add_item("a", "t", D0)
+    st.ingest({"date": str(D0), "results": [{"item": "a", "band": 0, "grade": "partial"}]})
+    it = st.state["items"]["a"]
+    assert it["history"][-1]["grade"] == "partial"
+    assert it["pref"] == "early"  # partial schedules like hard
+
+
+# ---------- background knowledge questions ----------
+
+def bg_store(tmp_path, every=2):
+    st = S.Store(tmp_path)
+    st.config["background_topics"] = ["cpp", "python", "fisica-meccanica"]
+    st.config["background_every"] = every
+    for k in range(3):
+        st.add_item(f"law-{k}", "law", D0)
+    st.replan(D0)
+    return st
+
+
+def test_background_question_is_mixed_between_same_topic_items(tmp_path):
+    st = bg_store(tmp_path)
+    out = st.today(D0)
+    assert out["background"] == "cpp"
+    topics = [r["topic"] for r in out["core"]]
+    assert "cpp" in topics and topics[0] == "law" and topics[-1] == "law"
+    bg = next(r for r in out["core"] if r.get("background"))
+    assert bg["item"] is None
+
+
+def test_no_background_without_topics(tmp_path):
+    st = S.Store(tmp_path)
+    st.add_item("a", "t", D0)
+    assert st.today(D0)["background"] is None
+
+
+def test_background_rotates_topics_and_respects_interval(tmp_path):
+    st = bg_store(tmp_path, every=2)
+    st.ingest({"date": str(D0), "results": [
+        {"background": True, "topic": "cpp", "item": "cpp-raii", "grade": "correct"}]})
+    assert st.background_due(D0 + timedelta(1)) is None
+    assert st.background_due(D0 + timedelta(2))["topic"] == "python"
+    assert "cpp-raii" not in st.state["items"]  # answered well: no item created
+    assert st.state["topics"]["cpp"]["score"] > 0
+
+
+def test_poorly_answered_background_question_becomes_a_scheduled_item(tmp_path):
+    st = bg_store(tmp_path)
+    st.ingest({"date": str(D0), "results": [
+        {"background": True, "topic": "cpp", "item": "cpp-move-semantics", "band": 1,
+         "qtype": "explain-why", "grade": "wrong"}]})
+    it = st.state["items"]["cpp-move-semantics"]
+    assert it["topic"] == "cpp" and it["misses"] == 1
+    assert it["due_from"] == str(D0 + timedelta(3))
+    assert "cpp-move-semantics" not in st.state["queue"]
+    st.replan(D0)
+    assert any("cpp-move-semantics" in ids for ids in st.schedule.values())
+
+
+def test_insert_mixed_prefers_gap_between_same_topic_neighbours():
+    rows = [{"topic": "a"}, {"topic": "b"}, {"topic": "c"}, {"topic": "c"}]
+    out = S.insert_mixed(rows, {"topic": "x"})
+    assert [r["topic"] for r in out] == ["a", "b", "c", "x", "c"]

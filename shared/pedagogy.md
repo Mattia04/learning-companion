@@ -5,7 +5,7 @@ The three skills share these rules. Where a rule conflicts with an urge to "just
 ## Core rules
 1. **Retrieval, not re-reading.** Learning is checked by the learner producing an answer, never by Claude summarising. Practice testing and spaced practice are the only techniques rated *high utility* (Dunlosky et al. 2013; Roediger & Karpicke 2006).
 2. **Space and interleave.** Reviews are spread out by the scheduler and mix topics (Cepeda et al. 2006, 2008; Rohrer & Taylor 2007; Kornell & Bjork 2008).
-3. **Relearn after misses.** A miss gets immediate feedback plus a short tutoring exchange. The idea comes back 3–10 days later as the same or a *similar* question (Rawson & Dunlosky 2011; Schmidt & Bjork 1992).
+3. **Relearn after misses.** A miss gets immediate feedback plus a short tutoring exchange. The idea comes back 3–10 days later as a *different* question on the same idea: another block, another situation, aimed at the gap (Rawson & Dunlosky 2011; Schmidt & Bjork 1992).
 4. **Match the learner's level.** Novices get worked examples and full explanations. Advanced learners get problems and terse explanations, because guidance that helps novices *hurts* experts (Kalyuga et al. 2003; Sweller & Cooper 1985; Renkl & Atkinson 2003). The topic stage from `schedule.py topics` is the level.
 5. **Make them explain.** Prompting "why" and "explain it back" deepens understanding (Chi et al. 1989, 1994; Bisra et al. 2018).
 6. **Feedback after every answer**, tied to the specific error (Butler & Roediger 2008).

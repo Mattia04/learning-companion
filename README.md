@@ -15,8 +15,10 @@ Switch the work mode any time: "learning off" / "just do it", "learning on", "te
 
 ### The scheduler
 `scheduler/schedule.py` (Python, standard library only) decides what is reviewed when:
-- **Flexible windows after each success:** 1, 2–4, 5–9, 15–27, 40–70, 90–150 days. A miss gives a 3–10 day window and an easier question type.
-- **Daily load:** it moves items within their windows to keep each day inside your budget, and mixes topics.
+- **Flexible windows after each success:** 1, 2–4, 5–9, 15–27, 40–70, 90–150 days. A wrong answer gives a 3–10 day window and an easier question type; after any weak answer the idea comes back as a different kind of question, in a new situation.
+- **Daily load:** it moves items within their windows to keep each day inside your budget, and mixes topics one question at a time.
+- **Background questions:** list topics you should know anyway (e.g. C++, Python, your degree's courses) in the log's `config.json` → `background_topics`; every few days one fresh question on one of them is mixed into the review, and a weak answer turns it into a reviewed item.
+- **Five grades:** perfect, correct, imprecise, partial, wrong, judged on the ideas in your answer, not on its wording.
 - **Gentle intake:** at most 2 new items a day.
 - **Pauses:** after missed days, the overdue items are spread out over the following days.
 - **Adaptive bonus:** a guaranteed 5-minute core, plus an optional 5-minute bonus when new items are queued. It learns how often you accept the bonus and plans with that.

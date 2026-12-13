@@ -13,7 +13,7 @@ Usage (all commands accept --log DIR and --today YYYY-MM-DD):
   schedule.py promote ITEM_ID               move a queued item to the front
   schedule.py ingest SESSION.json           apply graded results, then replan
   schedule.py plan [--days 90]              rebuild schedule.json
-  schedule.py today                         JSON {core, bonus}: today's items, in order
+  schedule.py today                         JSON {core, bonus, background}: today's questions, in order
   schedule.py observe TOPIC GRADE [--band N]  work-time evidence about a topic level
   schedule.py topics                        JSON: topic -> score, stage
   schedule.py queue                         JSON: queued items with waiting days
@@ -33,6 +33,22 @@ from pathlib import Path
 LADDER = [(1, 1), (2, 4), (5, 9), (15, 27), (40, 70), (90, 150)]
 MISS_WINDOW = (3, 10)
 GRADES = ("miss", "hard", "good", "easy")
+# The learner-facing scale (review skill) and the scheduling grade each one maps to.
+#   perfect   = no errors at all             correct = no errors, small imprecisions
+#   imprecise = one imprecision that isn't small
+#   partial   = correct, but doesn't cover everything the question asked
+#   wrong     = everything else
+GRADE_ALIASES = {"perfect": "easy", "correct": "good", "imprecise": "hard",
+                 "partial": "hard", "wrong": "miss"}
+ALL_GRADES = GRADES + tuple(GRADE_ALIASES)
+
+
+def canonical_grade(grade: str) -> str:
+    """Map a learner-facing grade (perfect/correct/...) to a scheduling grade."""
+    g = GRADE_ALIASES.get(grade, grade)
+    if g not in GRADES:
+        raise ValueError(f"grade must be one of {ALL_GRADES}, got {grade!r}")
+    return g
 
 # Question bands: 0 = scaffolded (fill-step, reorder, explain-why, free recall)
 #                 1 = production (mini-problem, what-breaks-if, compare, estimate, ...)
@@ -61,8 +77,7 @@ def new_item_state(iid: str, topic: str, added: date) -> dict:
 
 def apply_grade(item: dict, grade: str, day: date) -> dict:
     """Return the item's new state after a review graded `grade` on `day`."""
-    if grade not in GRADES:
-        raise ValueError(f"grade must be one of {GRADES}, got {grade!r}")
+    grade = canonical_grade(grade)
     it = dict(item)
     step = it["step"]
     if grade == "miss":
@@ -108,7 +123,7 @@ def effective_band(level: int, stage: str) -> int:
 
 def update_topic(topics: dict, topic: str, grade: str, band: int) -> None:
     t = topics.setdefault(topic, {"score": 0.0, "stage": "novice", "history": []})
-    delta = GRADE_DELTA[grade] * BAND_WEIGHT.get(band, 1.0)
+    delta = GRADE_DELTA[canonical_grade(grade)] * BAND_WEIGHT.get(band, 1.0)
     if delta > 0:
         delta *= 1 - t["score"] / 110  # diminishing gains near the top
     t["score"] = round(max(0.0, min(100.0, t["score"] + delta)), 2)
@@ -240,6 +255,19 @@ def order_day(ids: list, items: dict) -> list:
     return out
 
 
+def insert_mixed(rows: list, extra: dict) -> list:
+    """Insert `extra` where it best breaks up runs of the same topic: between two
+    neighbours that share a topic if there are any (closest to the middle), else
+    the middle. Returns a new list."""
+    if not rows:
+        return [extra]
+    mid = len(rows) / 2
+    gaps = [k for k in range(1, len(rows)) if rows[k - 1]["topic"] == rows[k]["topic"]
+            and extra["topic"] != rows[k]["topic"]]
+    k = min(gaps, key=lambda k: (abs(k - mid), k)) if gaps else (len(rows) + 1) // 2
+    return rows[:k] + [extra] + rows[k:]
+
+
 # ---------------------------------------------------------------- store
 
 class Store:
@@ -247,7 +275,10 @@ class Store:
              "costs": "costs.json"}
 
     CONFIG_DEFAULTS = {"base_budget": DEFAULT_BUDGET, "bonus_budget": 5.0, "bonus_rate": 0.5,
-                       "bonus_queue_threshold": 8, "new_cap": DEFAULT_NEW_CAP, "horizon_days": 90}
+                       "bonus_queue_threshold": 8, "new_cap": DEFAULT_NEW_CAP, "horizon_days": 90,
+                       # background knowledge: a fresh question on one of these topics
+                       # every `background_every` days, mixed into the review
+                       "background_topics": [], "background_every": 2}
     BONUS_ALPHA = 0.2
 
     def __init__(self, log_dir):
@@ -308,10 +339,48 @@ class Store:
         done = self.config.get("last_session") == str(today)
         return today + timedelta(1) if done else today
 
+    # background knowledge questions
+    def background_due(self, today) -> dict | None:
+        """The background topic to ask about today, or None. Due every
+        `background_every` days; the topic asked longest ago (never first) wins."""
+        c = self.config
+        topics = c.get("background_topics") or []
+        if not topics:
+            return None
+        last = c.get("background_last") or {}
+        if last:
+            latest = max(_d(d) for d in last.values())
+            if (today - latest).days < max(1, int(c.get("background_every", 2))):
+                return None
+        topic = min(topics, key=lambda t: (last.get(t, ""), topics.index(t)))
+        return {"topic": topic, "stage": self.state["topics"].get(topic, {}).get("stage", "novice"),
+                "minutes": self.state["costs"].get("1", DEFAULT_COSTS["1"])}
+
+    def _ingest_background(self, r: dict, day: date):
+        """A background question has no item yet. Record it; if it wasn't answered
+        well, turn it into an item scheduled like a reviewed one, so it comes back."""
+        topic = r["topic"]
+        grade = canonical_grade(r["grade"])
+        band = r.get("band", 1)
+        self.config.setdefault("background_last", {})[topic] = str(day)
+        self.config.setdefault("background_asked", []).append(
+            {"date": str(day), "topic": topic, "item": r.get("item"), "grade": r["grade"]})
+        update_topic(self.state["topics"], topic, grade, band)
+        if grade in ("miss", "hard") and r.get("item"):
+            iid = r["item"]
+            it = self.state["items"].get(iid) or new_item_state(iid, topic, day)
+            new = apply_grade(it, grade, day)
+            new["history"] = it["history"] + [{"date": str(day), "grade": r["grade"],
+                                               "band": band, "qtype": r.get("qtype")}]
+            self.state["items"][iid] = new
+
     def ingest(self, session: dict):
         day = _d(session["date"])
         self.config["last_session"] = max(self.config.get("last_session") or "", str(day))
         for r in session["results"]:
+            if r.get("background"):
+                self._ingest_background(r, day)
+                continue
             it = self.state["items"][r["item"]]
             band = r.get("band", item_band(self.state, it))
             new = apply_grade(it, r["grade"], day)
@@ -340,7 +409,7 @@ class Store:
         extra block, offered only while the new-item queue is long."""
         c = self.config
         if self._start(today) != today:  # today's review is already done
-            return {"core": [], "bonus": [], "bonus_offered": False,
+            return {"core": [], "bonus": [], "background": None, "bonus_offered": False,
                     "queue": len(self.state["queue"]), "done_today": True}
         bonus = self.bonus_offered()
         full = plan(self.state, today, c["horizon_days"], c["base_budget"], c["new_cap"],
@@ -368,7 +437,14 @@ class Store:
         items = self.state["items"]
         order = lambda rs: [next(r for r in rs if r["item"] == i)
                             for i in order_day([r["item"] for r in rs], items)]
-        return {"core": order(core), "bonus": order(extra) if bonus else [],
+        core = order(core)
+        bg = self.background_due(today)
+        if bg:  # one fresh question, placed where it best breaks up same-topic runs
+            core = insert_mixed(core, {"item": None, "background": True, "topic": bg["topic"],
+                                       "band": None, "stage": bg["stage"], "new": True,
+                                       "minutes": bg["minutes"], "misses": 0, "file": None})
+        return {"core": core, "bonus": order(extra) if bonus else [],
+                "background": bg["topic"] if bg else None,
                 "bonus_offered": bonus and bool(extra), "queue": len(self.state["queue"])}
 
     def forecast(self, today, days=30):
@@ -410,7 +486,7 @@ def main(argv=None):
     pl.add_argument("--new-cap", type=int, default=None)
     sub.add_parser("today")
     o = sub.add_parser("observe", help="record work-time evidence about a topic")
-    o.add_argument("topic"); o.add_argument("grade", choices=GRADES)
+    o.add_argument("topic"); o.add_argument("grade", choices=ALL_GRADES)
     o.add_argument("--band", type=int, default=1)
     sub.add_parser("topics", help="JSON of topic scores and stages")
     dr = sub.add_parser("drop", help="remove an item (pruning)"); dr.add_argument("item")

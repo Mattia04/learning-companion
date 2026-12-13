@@ -99,19 +99,23 @@ To add one:
 item: <id>
 band: 1
 block: what-breaks-if
+order: 2                 # position in today's mixed sequence
+# background: true       # only for a background question (then also topic: <topic>)
 ---
 **Question:** <exact text shown to the learner>
-**Key:** <reference answer>
-**Rubric:** easy: … / good: … / hard: … / miss: …
+**Key:** <the required ideas, plus foreseeable alternative correct answers>
+**Rubric:** perfect: … / correct: … / imprecise: … / partial: … / wrong: …
 ```
 Commit all of today's keys in ONE commit ("Keys for <date>") before showing the first question. Push it if a remote exists. Grade only against the committed key. If the key turns out to be wrong, say so, keep the commit, and add a correction note in the session file. Never silently re-grade.
 
 ## Session results `sessions/<date>.json`
 ```json
 {"date": "2026-12-08", "results": [
-  {"item": "<id>", "band": 1, "qtype": "what-breaks-if", "grade": "good", "minutes": 1.5}
+  {"item": "<id>", "band": 1, "qtype": "what-breaks-if", "grade": "correct", "minutes": 1.5},
+  {"background": true, "topic": "cpp", "item": "cpp-raii", "band": 1, "qtype": "explain-why", "grade": "partial", "minutes": 2}
 ]}
 ```
+Grades are `perfect | correct | imprecise | partial | wrong` (see `question-types.md`); the scheduler maps them to `easy | good | hard | hard | miss`. A background result answered imprecise, partial or wrong becomes an item (write its `items/<topic>/<id>.md`); a perfect or correct one is only recorded in `config.json` → `background_asked`, so it isn't asked again.
 Then:
 1. Run `schedule.py --log <log> ingest sessions/<date>.json`. This updates items, topics and costs, and rebuilds the schedule.
 2. Run `bonus accept|decline` if a bonus was offered.
@@ -119,7 +123,7 @@ Then:
 
 ## Scheduler rules (for reference; the code is authoritative)
 - **Windows after success, by step:** 1, 2–4, 5–9, 15–27, 40–70, 90–150 days. Any day inside a window is fine.
-- **Grades:**
+- **Grades** (perfect = easy, correct = good, imprecise/partial = hard, wrong = miss):
   - good → next step;
   - easy → next step, later dates preferred;
   - hard → same step, earlier dates preferred;
@@ -131,5 +135,7 @@ Then:
   - When the queue holds ≥ `bonus_queue_threshold` items, an optional **bonus** (`bonus_budget`, 5 min) is offered.
   - Reviews are planned against the base budget. New-item intake is planned against base + learned acceptance rate × bonus.
   - At most `new_cap` (2) new items a day (4 on a bonus day).
+- **Mixing:** each day's questions are ordered one at a time so that two questions on the same topic don't follow each other when avoidable. Items of one topic are also spread over the days inside their windows.
+- **Background:** with `background_topics` set in `config.json`, every `background_every` days (default 2) one fresh question on the least recently asked of those topics is placed in the middle of the session, where it best breaks up a run of one topic.
 - **Missed days:** overdue items go first, ranked by how overdue they are relative to their interval, onto the first day with room. Nothing piles up.
 - **Capacity reality** (simulated): 5 min/day absorbs ~1 new item every 3 days, ~10 min ~1 every 1.5 days, ~15 min ~1 a day. Capture selectively. The queue is the buffer.
